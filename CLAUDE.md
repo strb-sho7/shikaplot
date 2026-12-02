@@ -1,0 +1,87 @@
+# ShikaPlot — notes for Claude
+
+ShikaPlot draws 2D diagrams of protein–nucleic acid interactions (and, later, protein–ligand ones) in the browser.
+It is the drawing companion of ShikaMol (https://github.com/strb-sho7/shikamol), which runs the analysis.
+It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from `main`.
+
+## The owner and how we work
+
+- **Reply in Japanese**, plainly, and say what was and was not checked.
+- The owner is a structural biologist (X-ray, cryo-EM; DNA repair proteins). The figures are drafts for papers
+  that the owner finishes by hand, so editability (named SVG groups, draggable labels) matters as much as looks.
+- Each change follows this flow:
+  1. Implement the change and test it in a browser (Playwright, see below).
+  2. Report in Japanese, with screenshots when the change is visible.
+  3. **Do not push until the owner says 「送って」/「おくって」.** Then push a feature branch made from
+     the latest `origin/main` (one topic per branch) and open a PR with `gh api repos/strb-sho7/shikaplot/pulls`.
+- The owner merges PRs themselves. Never push to `main`, force-push, or merge.
+- When citing papers or software, check the reference (WebSearch) and give the source.
+- Do not copy the look of other tools (DNAproDB, LigPlot+, …): ideas may be borrowed and credited, the drawing is
+  ShikaPlot's own.
+- Keep the token cost down: never read `index.html` whole; grep for a name, then read only that part.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `index.html` | The whole app: HTML, CSS and one `<script>`. |
+| `README.md`, `README.ja.md` | Feature list (English, Japanese). **Update both** when a feature is added or changed. |
+
+## How data arrive
+
+- ShikaMol's `dnaMapData()` (in its `index.html`) analyses the active structure and writes the result to
+  localStorage `shikamol_dnamap`, then opens `../shikaplot/`. Both pages are on strb-sho7.github.io, so they share
+  localStorage. A `storage` event reloads the map when ShikaMol sends a new analysis.
+- A saved JSON (`{shikamolDnaMap: 1, data, layout}`) can be opened with "Open".
+- Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
+  `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
+  (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
+  atom coordinates `xr`), `colors`, `crit`, `cut`.
+- Changing the data format means changing ShikaMol too; keep old JSON files readable.
+- The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
+  ({center, dir, up}); ShikaMol listens for it.
+
+## Map of index.html
+
+Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.html`.
+
+- State: `D` (data), `S` (layout and options, saved per structure name in localStorage
+  `shikamol_dnamap_layout:<name>`), `G` (derived ladder). `S.opt.kind` is the layout: `dpV`, `dpH` (graph),
+  `axis` (down the axis), `ladder`. Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  when options change (`S.movedK`, `relayout()`).
+- `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners.
+- Ladder view: `drawLadder`, `autoPlace`, `ntPoint`.
+- Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
+  domains (`parseDomains`, `domainOf`).
+- Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
+  `drawAxis`, `axLegend`.
+- Shared: `contactLine`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
+  functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
+
+## Testing
+
+- Chromium and Playwright are installed: `require('playwright')`. Do not install them again.
+- Write test scripts in the scratchpad, not in the repo.
+- Serve ShikaMol and ShikaPlot side by side so `../shikaplot/` resolves: put a debug copy of ShikaMol
+  (with `window.__stage = stage;`, see ShikaMol's CLAUDE.md) and this `index.html` under one folder as
+  `shikamol/` and `shikaplot/`, and serve that folder with `python3 -m http.server`.
+- Test structures from RCSB (reachable here): 1DSZ, 1TRO (two duplexes), 7TQB (RNA:DNA hybrid).
+- Check that the script parses:
+  ```bash
+  node -e "const s=require('fs').readFileSync('index.html','utf8');[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach(x=>new Function(x[1]))"
+  ```
+
+## Style
+
+- Code comments in plain English, explaining why.
+- The UI is Japanese with English through `L(ja, en)` (the language follows ShikaMol's setting `pdv_lang`).
+- Keep everything in `index.html` for now (no build step). A library may be added later where it is really needed
+  (for example RDKit.js for ligand drawings), after asking the owner.
+
+## Plans (not started)
+
+- Protein–ligand diagrams (2D chemical structure, residues around it).
+- Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
+- Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
+- Renaming secondary-structure elements (α2 etc.) to match the literature.
+- Licence: not chosen yet; ask the owner.
