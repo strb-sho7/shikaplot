@@ -40,7 +40,8 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   atom coordinates `xr`), `colors`, `crit`, `cut`.
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
-  group) instead of `n`/`part`. Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>`.
+  group) instead of `n`/`part`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
+  (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>`.
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.
@@ -61,7 +62,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `drawAxis`, `axLegend`.
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
   (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
-  `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Atom positions are `S.pos['a:<atom name>']`.
+  `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
+  `ringsOfGraph`, `relax2D`, `drawBonds`; side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 

@@ -92,7 +92,7 @@ const W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, RA
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, resDraw: 'label',
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -1110,11 +1110,11 @@ function mainAxes(pts) {
   return {c, e1, e2: norm3(sub3(e2, scale3(e1, dot3(e1, e2))))};
 }
 // the smallest ring through each bond (up to 8 atoms), from the bond graph
-function ligRingsOf() {
-  const n = D.atoms.length, adj = D.atoms.map(() => []);
-  D.bonds.forEach(([i, j]) => { adj[i].push(j); adj[j].push(i); });
+function ringsOfGraph(n, bonds) {
+  const adj = Array.from({length: n}, () => []);
+  bonds.forEach(([i, j]) => { adj[i].push(j); adj[j].push(i); });
   const rings = new Map();
-  for (const [i, j] of D.bonds) {
+  for (const [i, j] of bonds) {
     const prev = new Array(n).fill(-1); prev[i] = i; const q = [i];
     while (q.length && prev[j] < 0) { const a = q.shift(); for (const b of adj[a]) if (prev[b] < 0 && !(a === i && b === j)) { prev[b] = a; q.push(b); } }
     if (prev[j] < 0) continue;
@@ -1124,24 +1124,16 @@ function ligRingsOf() {
   }
   return {adj, rings: [...rings.values()]};
 }
-// the atoms projected on their main plane, at the drawing's scale (y down, as on screen)
-function ligProj() {
-  if (G.lig.proj) return G.lig.proj;
-  const A = D.atoms, ax = mainAxes(A.map(a => a.x));
-  const bl = D.bonds.length ? D.bonds.reduce((s, [i, j]) => s + Math.hypot(...sub3(A[i].x, A[j].x)), 0) / D.bonds.length : 1.5;
-  const k = LB / (bl || 1.5);
-  return (G.lig.proj = A.map(a => { const d = sub3(a.x, ax.c); return [dot3(d, ax.e1) * k, -dot3(d, ax.e2) * k]; }));
-}
-function ligLayout() {
-  const A = D.atoms, n = A.length, {adj, rings} = G.lig;
-  const P = ligProj().map(p => p.slice());
-  // target distances: bonds, ring chords (regular polygons), then 1–3 pairs at 120° (90° around four-bonded atoms)
-  const T = new Map(), key = (i, j) => i < j ? i * 1e4 + j : j * 1e4 + i;
+const ligRingsOf = () => ringsOfGraph(D.atoms.length, D.bonds);
+// relax a flat drawing in place: bonds of one length, rings as regular polygons, 1–3 pairs at 120° (90° around
+// four-bonded atoms), and atoms that are not bonded or in a ring together kept apart
+function relax2D(P, bonds, {adj, rings}) {
+  const n = P.length, T = new Map(), key = (i, j) => i < j ? i * 1e4 + j : j * 1e4 + i;
   const put = (i, j, d, w) => { const kk = key(i, j); if (!T.has(kk)) T.set(kk, [i, j, d, w]); };
-  D.bonds.forEach(([i, j]) => put(i, j, LB, 1));
-  rings.sort((a, b) => a.length - b.length).forEach(r => { const m = r.length;
+  bonds.forEach(([i, j]) => put(i, j, LB, 1));
+  [...rings].sort((a, b) => a.length - b.length).forEach(r => { const m = r.length;
     r.forEach((a, x) => r.forEach((b, y) => { if (y > x) { const s = Math.min(y - x, m - y + x); put(a, b, LB * Math.sin(Math.PI * s / m) / Math.sin(Math.PI / m), 1); } })); });
-  adj.forEach((nb, c) => nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length >= 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); })));
+  adj.forEach(nb => nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length >= 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); })));
   const tg = [...T.values()];
   for (let it = 0; it < 600; it++) {
     const st = it < 450 ? 0.5 : 0.25;
@@ -1149,7 +1141,6 @@ function ligLayout() {
       const dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], L0 = Math.hypot(dx, dy) || 1e-3, f = (L0 - d) / L0 * 0.5 * w * st;
       P[i][0] += dx * f; P[i][1] += dy * f; P[j][0] -= dx * f; P[j][1] -= dy * f;
     }
-    // atoms that are not bonded or in a ring together keep apart
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       if (T.has(key(i, j))) continue;
       let dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], L0 = Math.hypot(dx, dy);
@@ -1159,7 +1150,21 @@ function ligLayout() {
       P[i][0] += dx * f; P[i][1] += dy * f; P[j][0] -= dx * f; P[j][1] -= dy * f;
     }
   }
-  A.forEach((a, i) => { S.pos[akey(i)] = P[i]; });
+  return P;
+}
+// the atoms projected on their main plane, at the drawing's scale (y down, as on screen)
+function ligProj() {
+  if (G.lig.proj) return G.lig.proj;
+  const A = D.atoms, ax = mainAxes(A.map(a => a.x));
+  const bl = D.bonds.length ? D.bonds.reduce((s, [i, j]) => s + Math.hypot(...sub3(A[i].x, A[j].x)), 0) / D.bonds.length : 1.5;
+  const k = LB / (bl || 1.5);
+  // any 3D point in the same projection (the side chains use it)
+  G.lig.p3 = x => { const d = sub3(x, ax.c); return [dot3(d, ax.e1) * k, -dot3(d, ax.e2) * k]; };
+  return (G.lig.proj = A.map(a => G.lig.p3(a.x)));
+}
+function ligLayout() {
+  const P = relax2D(ligProj().map(p => p.slice()), D.bonds, G.lig);
+  D.atoms.forEach((a, i) => { S.pos[akey(i)] = P[i]; });
 }
 const ligXY = i => S.pos[akey(i)];
 const ligCentre = () => { const ps = D.atoms.map((a, i) => ligXY(i)); return [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]; };
@@ -1184,7 +1189,7 @@ function autoPlaceLig(cs, keep) {
   // the ligand's name is in the way like a placed label (its text sits on the baseline, so the box is raised)
   const nm = S.pos.__lig, items = [{k: '__lig', fixed: true, p: [nm[0], nm[1] - S.opt.font * 0.4], sz: [measure(ligName(), S.opt.font + 2, true) + 4, S.opt.font + 6]}];
   for (const [k, list] of by) {
-    const sz = labelSize(R.get(k));
+    const sz = useStruct(R.get(k)) ? sideChain(k, cs).size : labelSize(R.get(k));
     if (keep && S.pos[k]) { items.push({k, fixed: true, p: S.pos[k], sz}); continue; }
     const anc = ligPoint([...new Set(list.flatMap(c => c.la))]);
     // the direction from the ligand atoms to the residue atoms in 3D, seen in the drawing
@@ -1231,6 +1236,97 @@ function resLabel(parent, k) {
   el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   return g;
 }
+// bonds; a double bond in a ring has its second line inside the ring, elsewhere the two lines straddle the bond
+function drawBonds(gB, pt, bonds, rings, col, name) {
+  const centre = r => { const ps = r.map(pt); return [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]; };
+  for (const [i, j, ord] of bonds) {
+    const p = pt(i), q = pt(j), dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    const line = (a, b) => el('line', {x1: a[0].toFixed(2), y1: a[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2), stroke: col, 'stroke-width': 1.5, 'stroke-linecap': 'round'}, gB);
+    const t = el('title', {}, null, name(i, j));
+    if (ord === 2) {
+      const ring = rings.find(r => r.includes(i) && r.includes(j));
+      if (ring) {
+        const c = centre(ring), side = Math.sign((c[0] - p[0]) * nx + (c[1] - p[1]) * ny) || 1, off = 4.2 * side, sh = 0.16;
+        line(p, q).appendChild(t);
+        line([p[0] + dx * sh + nx * off, p[1] + dy * sh + ny * off], [q[0] - dx * sh + nx * off, q[1] - dy * sh + ny * off]);
+      } else {
+        [-2.1, 2.1].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
+        gB.lastChild.appendChild(t);
+      }
+    } else if (ord === 3) {
+      [-3.2, 0, 3.2].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
+    } else line(p, q).appendChild(t);
+  }
+}
+/* side chains drawn as chemical structures (the "structure" style for residues). A residue's atoms are projected like
+   the ligand and turned like the drawing, so the side chain points as it does in the pocket, then evened out like the
+   ligand. The main chain (N, C, O) is drawn only when it takes part in a contact; Cα always, with the residue name */
+const BBN = new Set(['N', 'C', 'O', 'OXT']);
+const ARO = [['CG', 'CD1'], ['CE1', 'CZ'], ['CE2', 'CD2']];
+const AA_DBL = {PHE: ARO, TYR: ARO, TRP: [['CG', 'CD1'], ['CE2', 'CZ2'], ['CH2', 'CZ3'], ['CE3', 'CD2']], HIS: [['CG', 'CD2'], ['ND1', 'CE1']],
+  ARG: [['CZ', 'NH2']], ASP: [['CG', 'OD1']], GLU: [['CD', 'OE1']], ASN: [['CG', 'OD1']], GLN: [['CD', 'OE1']]};
+const useStruct = r => S.opt.resDraw === 'struct' && !!r && !!r.atoms && r.atoms.length > 0;
+function sideChain(k, cs) {
+  const cache = (G.frag ||= {});
+  if (cache[k]) return cache[k];
+  const r = resByKey().get(k), bbUsed = cs.some(c => c.r === k && String(c.ra).split('/').some(n => BBN.has(n)));
+  const keep = r.atoms.map((a, i) => bbUsed || !BBN.has(a.n) ? i : -1).filter(i => i >= 0);
+  const idx = new Map(keep.map((i, j) => [i, j])), atoms = keep.map(i => r.atoms[i]);
+  const pair = (a, b) => [a, b].sort().join();
+  const dbl = new Set([...(AA_DBL[r.rn] || []), ...(bbUsed ? [['C', 'O']] : [])].map(([a, b]) => pair(a, b)));
+  const bonds = r.bonds.filter(([i, j]) => idx.has(i) && idx.has(j)).map(([i, j]) => [idx.get(i), idx.get(j), dbl.has(pair(r.atoms[i].n, r.atoms[j].n)) ? 2 : 1]);
+  ligProj(); const turn = ligFrame(), graph = ringsOfGraph(atoms.length, bonds);
+  const P = relax2D(atoms.map(a => turn(G.lig.p3(a.x))), bonds, graph);
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  P.forEach(p => { p[0] -= cx; p[1] -= cy; });
+  // the name beside Cα, on the side away from the rest of the residue
+  const ca = Math.max(0, atoms.findIndex(a => a.n === 'CA')), rest = P.filter((p, i) => i !== ca);
+  const m = rest.length ? [rest.reduce((s, p) => s + p[0], 0) / rest.length, rest.reduce((s, p) => s + p[1], 0) / rest.length] : [P[ca][0], P[ca][1] - 1];
+  let dx = P[ca][0] - m[0], dy = P[ca][1] - m[1]; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  // of 16 places around Cα, the one whose box clears the atoms and bonds best, preferring the outward side
+  const tw = textW(r), f = S.opt.font, pts = [...P.filter((p, i) => i !== ca), ...bonds.flatMap(([i, j]) => [0.2, 0.4, 0.6, 0.8].map(t => [P[i][0] + (P[j][0] - P[i][0]) * t, P[i][1] + (P[j][1] - P[i][1]) * t]))];
+  let nameAt = null, best = Infinity;
+  for (let q = 0; q < 16; q++) {
+    const a = q * Math.PI / 8, ux = Math.cos(a), uy = Math.sin(a), c = [P[ca][0] + ux * (tw / 2 + 7), P[ca][1] + uy * (f / 2 + 7)];
+    const hits = pts.filter(p => Math.abs(p[0] - c[0]) < tw / 2 + 4 && Math.abs(p[1] - c[1]) < f / 2 + 4).length;
+    const score = hits * 10 - (ux * dx + uy * dy);
+    if (score < best) { best = score; nameAt = c; }
+  }
+  const bx = [...xs.map(v => v - cx), nameAt[0] - tw / 2, nameAt[0] + tw / 2], by = [...ys.map(v => v - cy), nameAt[1] - f / 2, nameAt[1] + f / 2];
+  const size = [Math.max(...bx.map(Math.abs)) * 2 + 16, Math.max(...by.map(Math.abs)) * 2 + 16];
+  return (cache[k] = {r, atoms, bonds, rings: graph.rings, P, nameAt, size, bbUsed});
+}
+// where a contact starts on a drawn side chain: the named atoms, or for a ring or charge centre the atoms around it
+function fragPoint(f, c) {
+  let ix = String(c.ra).split('/').map(n => f.atoms.findIndex(a => a.n === n)).filter(i => i >= 0);
+  if (!ix.length && c.xr) {
+    const d = f.atoms.map(a => Math.hypot(...sub3(a.x, c.xr)));
+    ix = d.map((v, i) => v <= 1.6 ? i : -1).filter(i => i >= 0);
+    if (!ix.length) ix = [d.indexOf(Math.min(...d))];
+  }
+  const ps = ix.map(i => f.P[i]);
+  return {p: [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length], one: ix.length === 1 ? ix[0] : -1};
+}
+function drawFrag(parent, k, f) {
+  const r = f.r, col = readable(chainColor(r.ch)), [x, y] = S.pos[k], o = S.opt;
+  const g = el('g', {id: `residue-${r.ch}-${r.rn}${r.rs}${r.ic}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, parent);
+  el('rect', {x: -f.size[0] / 2, y: -f.size[1] / 2, width: f.size[0], height: f.size[1], fill: 'transparent'}, g);
+  drawBonds(el('g', {}, g), i => f.P[i], f.bonds, f.rings, col, (i, j) => `${r.rn}${r.rs} ${f.atoms[i].n}–${f.atoms[j].n}`);
+  f.atoms.forEach((a, i) => {
+    if (a.el === 'C' && f.bonds.length) return;
+    el('circle', {cx: f.P[i][0].toFixed(1), cy: f.P[i][1].toFixed(1), r: 6.5, fill: '#fff'}, g);
+    el('text', {x: f.P[i][0].toFixed(1), y: (f.P[i][1] + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'middle', fill: ELC[a.el] || '#222', 'font-weight': 'bold'}, g, elName(a.el));
+  });
+  const t = el('text', {x: f.nameAt[0].toFixed(1), y: (f.nameAt[1] + o.font * 0.36).toFixed(1), 'font-size': o.font, 'text-anchor': 'middle', fill: col, 'font-weight': 'bold'}, g, resText(r));
+  if (o.chainTag === 'sup') el('tspan', {'font-size': o.font * 0.72, dy: -o.font * 0.38}, t, chainName(r.ch));
+  else if (o.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+  el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
+}
+// a line between two points, shortened at each end and shifted sideways by off
+function segEnds(a, b, ra, rb, off) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
+  return [a[0] + ux * ra - uy * off, a[1] + uy * ra + ux * off, b[0] - ux * rb - uy * off, b[1] - uy * rb + ux * off];
+}
 function drawLig() {
   const R = resByKey(), cs = shownContacts(), A = D.atoms, o = S.opt;
   if (A.some((a, i) => !ligXY(i))) ligLayout();
@@ -1239,27 +1335,8 @@ function drawLig() {
   const gLines = el('g', {id: 'interactions'}, root), gL = el('g', {id: 'ligand'}, root), gB = el('g', {id: 'ligand-bonds'}, gL);
   const gA = el('g', {id: 'ligand-atoms'}, gL), gLab = el('g', {id: 'residues'}, root);
   const shown = i => o.ligC || A[i].el !== 'C' || !G.lig.adj[i].length;
-  const pt = ligXY, sw = 1.5;
-  // bonds; a double bond in a ring has its second line inside the ring, elsewhere the two lines straddle the bond
-  const ringOf = (i, j) => G.lig.rings.find(r => r.includes(i) && r.includes(j));
-  for (const [i, j, ord] of D.bonds) {
-    const p = pt(i), q = pt(j), dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
-    const line = (a, b, extra) => el('line', {x1: a[0].toFixed(2), y1: a[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2), stroke: '#222', 'stroke-width': sw, 'stroke-linecap': 'round', ...extra}, gB);
-    const g = el('title', {}, null, `${A[i].n}–${A[j].n}`);
-    if (ord === 2) {
-      const ring = ringOf(i, j);
-      if (ring) {
-        const c = ligPoint(ring), side = Math.sign((c[0] - p[0]) * nx + (c[1] - p[1]) * ny) || 1, off = 4.2 * side, sh = 0.16;
-        line(p, q).appendChild(g);
-        line([p[0] + dx * sh + nx * off, p[1] + dy * sh + ny * off], [q[0] - dx * sh + nx * off, q[1] - dy * sh + ny * off]);
-      } else {
-        [-2.1, 2.1].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
-        gB.lastChild.appendChild(g);
-      }
-    } else if (ord === 3) {
-      [-3.2, 0, 3.2].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
-    } else line(p, q).appendChild(g);
-  }
+  const pt = ligXY;
+  drawBonds(gB, pt, D.bonds, G.lig.rings, '#222', (i, j) => `${A[i].n}–${A[j].n}`);
   // atoms: element letters on a white disc (it hides the bond ends); carbons are bare corners unless asked for
   const touched = new Set(cs.flatMap(c => c.la));
   A.forEach((a, i) => {
@@ -1281,17 +1358,21 @@ function drawLig() {
   // lines: one per residue, ligand end and type
   const groups = new Map();
   for (const c of cs) {
-    const k = `${c.r}#${c.la.join(',')}`;
+    // a drawn side chain gets one line per residue atom (or ring), a name label one per ligand end
+    const k = `${c.r}#${c.la.join(',')}#${useStruct(R.get(c.r)) ? c.ra : ''}`;
     if (!groups.has(k)) groups.set(k, new Map());
     const m = groups.get(k); if (!m.has(c.t)) m.set(c.t, []); m.get(c.t).push(c);
   }
   for (const [k, m] of groups) {
     const [rk, las] = k.split('#'), la = las.split(',').map(Number), T = ligPoint(la), sz = labelSize(R.get(rk));
+    const frag = useStruct(R.get(rk)) ? sideChain(rk, cs) : null, fp = frag ? fragPoint(frag, m.values().next().value[0]) : null;
+    const fr = fp ? (fp.one >= 0 && frag.atoms[fp.one].el !== 'C' ? 8 : 3) : 0;
     const rad = la.length > 1 ? 3 : shown(la[0]) ? 8 : 3;
     const types = [...m.keys()].sort((a, b) => TORDER.indexOf(a) - TORDER.indexOf(b));
     types.forEach((t, i) => {
       const off = (i - (types.length - 1) / 2) * 3, list = m.get(t), ty = S.opt.types[t], r = R.get(rk);
-      const ends = np => lineEnds(np, sz, T, rad, off), e = ends(S.pos[rk]), parent = typeGroup(gLines, t);
+      const ends = frag ? np => segEnds([np[0] + fp.p[0], np[1] + fp.p[1]], T, fr, rad, off) : np => lineEnds(np, sz, T, rad, off);
+      const e = ends(S.pos[rk]), parent = typeGroup(gLines, t);
       const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
       list.sort((a, b) => a.d - b.d);
       el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${D.lig.rn} ${list[0].na}\n` +
@@ -1305,7 +1386,7 @@ function drawLig() {
     });
   }
   const shownRes = [...new Set(cs.map(c => c.r))];
-  for (const k of shownRes) resLabel(gLab, k);
+  for (const k of shownRes) { const r = R.get(k); if (useStruct(r)) drawFrag(gLab, k, sideChain(k, cs)); else resLabel(gLab, k); }
   const bb = gL.getBBox();
   legends(cs, R, shownRes, [bb.x, Math.max(bb.y + bb.height, ...shownRes.map(k => S.pos[k][1])) + 40]);
 }
@@ -1404,10 +1485,11 @@ function panel() {
   <details open><summary>${L('リガンド', 'Ligand')} ${esc(D.lig.rn)}</summary>
     <div class="small">${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
     <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
+    <div class="r"><span class="l">${L('残基の描き方', 'Residues as')}</span><select id="oResDraw"${D.res.some(r => r.atoms) ? '' : ' disabled title="' + L('この解析結果には残基の原子が入っていません。ShikaMol で解析し直してください', 'This analysis has no residue atoms; analyse again in ShikaMol') + '"'}><option value="label"${o.resDraw !== 'struct' ? ' selected' : ''}>${L('名前のラベル', 'Name labels')}</option><option value="struct"${o.resDraw === 'struct' ? ' selected' : ''}>${L('側鎖の構造式', 'Side-chain structures')}</option></select></div>
     <div class="r"><span class="l">${L('原子名', 'Atom names')}</span><select id="oLigNames"><option value="none"${o.ligNames === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option><option value="contact"${o.ligNames === 'contact' ? ' selected' : ''}>${L('相互作用している原子', 'Atoms in contacts')}</option><option value="all"${o.ligNames === 'all' ? ' selected' : ''}>${L('すべて', 'All')}</option></select></div>
     <div class="r"><label><input type="checkbox" id="oLigC"${o.ligC ? ' checked' : ''}> ${L('炭素も元素記号で', 'Label carbons too')}</label><label><input type="checkbox" id="oLigTag"${o.ligTag ? ' checked' : ''}> ${L('名前に Chain と番号', 'Chain and number in the name')}</label></div>
     <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
-    <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
+    <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。「側鎖の構造式」では、アミノ酸の側鎖をリガンドと同じ向きに投影して描き、相互作用している原子から線を引きます（主鎖は相互作用しているときだけ描きます）。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. With "Side-chain structures", amino-acid side chains are projected like the ligand and drawn, with lines from the atoms in contact (the main chain only when it takes part). Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
   </details>${common}`;
     return;
   }
@@ -1453,7 +1535,8 @@ function panel() {
   </details>
 ${common}`;
 }
-const redraw = () => { saveLayout(); draw(); };
+// drawn side chains are kept between frames while an atom is dragged, and made again on every other change
+const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
 $('#side').addEventListener('change', e => {
   const t = e.target, o = S.opt;
   if (t.dataset.ty) { const s = o.types[t.dataset.ty], f = t.dataset.f; s[f] = f === 'on' ? t.checked : f === 'w' ? +t.value : t.value; return redraw(); }
@@ -1498,6 +1581,7 @@ $('#side').addEventListener('change', e => {
     case 'oLegEn': o.legendEn = t.checked; return redraw();
     case 'oChLeg': o.chLegend = t.checked; return redraw();
     case 'oLigNames': o.ligNames = t.value; return redraw();
+    case 'oResDraw': o.resDraw = t.value; G.frag = {}; relayout(); return redraw();
     case 'oLigC': o.ligC = t.checked; return redraw();
     case 'oLigTag': o.ligTag = t.checked; return redraw();
   }
@@ -1505,6 +1589,7 @@ $('#side').addEventListener('change', e => {
 $('#side').addEventListener('click', e => {
   const lt = e.target.dataset && e.target.dataset.lt;
   if (lt && isLig()) {
+    G.frag = {};
     if (lt === 'shape') { for (const k of Object.keys(S.pos)) if (k.startsWith('a:') || k === '__lig') delete S.pos[k]; relayout(); return redraw(); }
     const a = +lt * Math.PI / 180;
     ligTransform(lt === 'fx' ? v => [-v[0], v[1]] : lt === 'fy' ? v => [v[0], -v[1]] : v => [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)]);
@@ -1571,7 +1656,7 @@ $('#file').onchange = async e => {
     if (j.shikamolDnaMap) start(j.data, j.layout); else if ((j.nts || j.atoms) && j.contacts) start(j, null); else throw new Error('format');
   } catch (err) { msg(L('このファイルは読めませんでした', 'Could not read this file')); }
 };
-$('#bReset').onclick = () => { if (!D) return; S.pos = {}; movedOf().length = 0; redraw(); msg(L('配置を自動に戻しました', 'Layout reset')); };
+$('#bReset').onclick = () => { if (!D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('配置を自動に戻しました', 'Layout reset')); };
 
 function start(data, layout) {
   D = data;
