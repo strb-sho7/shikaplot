@@ -15,7 +15,7 @@ ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/s
 ## How to use
 
 1. Open a structure in [ShikaMol](https://strb-sho7.github.io/shikamol/).
-2. In the Analysis tab, press "2D map of DNA interactions" (choose the contact distance next to it). ShikaPlot opens in a new tab with the result.
+2. In the Analysis tab, under "2D interaction diagram (ShikaPlot)", choose the partner (the nucleic acids, or one ligand copy such as ATP A501) and the contact distance, and press "Draw in ShikaPlot". ShikaPlot opens in a new tab with the result.
 3. Choose a layout, arrange the labels and save as SVG, PNG or JSON. A saved JSON can be opened again with "Open".
 
 The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages are on strb-sho7.github.io); nothing is uploaded.
@@ -27,11 +27,12 @@ The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages
 - Base pairs are found in this order and coloured by kind: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases keep their column and get a dashed outline. With several duplexes, one is drawn at a time
 - Residues within the chosen distance (5 Å by default) are placed next to what they touch. A line goes to the phosphate, sugar or base, with a colour and dash pattern for each interaction type (salt bridge, H-bond, water-mediated, other contact, …). The criteria are ShikaMol's. Hovering a line shows the atoms and distance (major or minor groove side for base atoms)
 - Numbering from the centre (−1, +1, with ′ for the other strand) or the residue numbers in the file. Labels in chain colours, with an optional chain tag and display names. Drag labels and legends (lines follow); dragged positions are kept in the browser, after a new analysis and when display options change
+- Protein–ligand diagrams: the ligand's chemical structure with the residues around it. The structure is drawn from the 3D atoms (projected on the plane that shows them best, then bond lengths, rings and angles evened out; no extra library), with the bond orders ShikaMol read from the Chemical Component Dictionary. Each residue name is put on the side where its atoms really are; residues with typed interactions come closer than those with plain contacts. Contacts with a ring or charged group as a whole (π-stacking, cation–π, salt bridges) end at a dot at its centre. Atoms, names and the ligand name can be dragged; the ligand can be turned in 30° steps or mirrored; atom names can be shown for contacted atoms or all. The SVG has the ligand's bonds, atoms and name as named groups
 - Save as SVG (editable in Illustrator, Inkscape or PowerPoint; the DNA, each interaction type, each chain's residues and the legends are named groups) or PNG (4×), or as JSON to continue later. Everything stays in the browser
 
 ## Planned
 
-- Protein–ligand diagrams (2D chemical structure of the ligand with the residues around it).
+- Ligand diagrams: a choice of 2D layout from a chemistry library (e.g. RDKit.js) for ligands whose projection is crowded.
 - Atom-level detail of base and side-chain recognition (chemical structures of bases and side chains).
 - Single-stranded and multi-strand nucleic acids (hairpins, R-loops, CRISPR complexes, transcription bubbles).
 

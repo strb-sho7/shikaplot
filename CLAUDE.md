@@ -29,7 +29,8 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 
 ## How data arrive
 
-- ShikaMol's `dnaMapData()` (in its `index.html`) analyses the active structure and writes the result to
+- ShikaMol's "2D interaction diagram" section (Analysis tab) lets the owner pick the partner. `dnaMapData()` (nucleic
+  acids) or `ligMapData()` (one ligand copy) in its `index.html` analyses the active structure and writes the result to
   localStorage `shikamol_dnamap`, then opens `../shikaplot/`. Both pages are on strb-sho7.github.io, so they share
   localStorage. A `storage` event reloads the map when ShikaMol sends a new analysis.
 - A saved JSON (`{shikamolDnaMap: 1, data, layout}`) can be opened with "Open".
@@ -37,6 +38,9 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
   atom coordinates `xr`), `colors`, `crit`, `cut`.
+- Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
+  from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
+  group) instead of `n`/`part`. Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>`.
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.
@@ -55,7 +59,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   domains (`parseDomains`, `domainOf`).
 - Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
   `drawAxis`, `axLegend`.
-- Shared: `contactLine`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
+- Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
+  (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
+  `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Atom positions are `S.pos['a:<atom name>']`.
+- Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 
 ## Testing
@@ -66,6 +73,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (with `window.__stage = stage;`, see ShikaMol's CLAUDE.md) and this `index.html` under one folder as
   `shikamol/` and `shikaplot/`, and serve that folder with `python3 -m http.server`.
 - Test structures from RCSB (reachable here): 1DSZ, 1TRO (two duplexes), 7TQB (RNA:DNA hybrid).
+  When RCSB is blocked, the Biopython source package on PyPI (`pip download --no-binary :all: biopython`) has test
+  structures in `Tests/PDB`: 1GBT (trypsin with the ligand GBS), 4CUP (ligand ZYB), 1LCD (protein–DNA). Without RCSB
+  the CCD is not fetched, so ligand bonds are all single.
 - Check that the script parses:
   ```bash
   node -e "const s=require('fs').readFileSync('index.html','utf8');[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach(x=>new Function(x[1]))"
@@ -80,7 +90,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 
 ## Plans (not started)
 
-- Protein–ligand diagrams (2D chemical structure, residues around it).
+- Ligand diagrams, next steps: an optional 2D layout from RDKit.js for crowded ligands (ask the owner first);
+  formal charges; several ligand copies or a ligand with a cofactor in one figure.
 - Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
 - Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
 - Renaming secondary-structure elements (α2 etc.) to match the literature.
