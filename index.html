@@ -92,7 +92,7 @@ const W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, RA
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, resDraw: 'label', bbGrey: true,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -1239,24 +1239,24 @@ function resLabel(parent, k) {
 // bonds; a double bond in a ring has its second line inside the ring, elsewhere the two lines straddle the bond.
 // col is a colour, or a function of the two atoms giving one
 function drawBonds(gB, pt, bonds, rings, col, name) {
-  const colOf = typeof col === 'function' ? col : () => col;
+  const colOf = typeof col === 'function' ? col : () => col, kw = Math.max(1, S.opt.bondW / 1.5);   // thicker bonds, wider gaps
   const centre = r => { const ps = r.map(pt); return [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]; };
   for (const [i, j, ord] of bonds) {
     const p = pt(i), q = pt(j), dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
-    const c0 = colOf(i, j), line = (a, b) => el('line', {x1: a[0].toFixed(2), y1: a[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2), stroke: c0, 'stroke-width': 1.5, 'stroke-linecap': 'round'}, gB);
+    const c0 = colOf(i, j), line = (a, b) => el('line', {x1: a[0].toFixed(2), y1: a[1].toFixed(2), x2: b[0].toFixed(2), y2: b[1].toFixed(2), stroke: c0, 'stroke-width': S.opt.bondW, 'stroke-linecap': 'round'}, gB);
     const t = el('title', {}, null, name(i, j));
     if (ord === 2) {
       const ring = rings.find(r => r.includes(i) && r.includes(j));
       if (ring) {
-        const c = centre(ring), side = Math.sign((c[0] - p[0]) * nx + (c[1] - p[1]) * ny) || 1, off = 4.2 * side, sh = 0.16;
+        const c = centre(ring), side = Math.sign((c[0] - p[0]) * nx + (c[1] - p[1]) * ny) || 1, off = 4.2 * kw * side, sh = 0.16;
         line(p, q).appendChild(t);
         line([p[0] + dx * sh + nx * off, p[1] + dy * sh + ny * off], [q[0] - dx * sh + nx * off, q[1] - dy * sh + ny * off]);
       } else {
-        [-2.1, 2.1].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
+        [-2.1 * kw, 2.1 * kw].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
         gB.lastChild.appendChild(t);
       }
     } else if (ord === 3) {
-      [-3.2, 0, 3.2].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
+      [-3.2 * kw, 0, 3.2 * kw].forEach(off => line([p[0] + nx * off, p[1] + ny * off], [q[0] + nx * off, q[1] + ny * off]));
     } else line(p, q).appendChild(t);
   }
 }
@@ -1492,6 +1492,7 @@ function panel() {
     <div class="small">${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
     <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
     <div class="r"><span class="l">${L('残基の描き方', 'Residues as')}</span><select id="oResDraw"${D.res.some(r => r.atoms) ? '' : ' disabled title="' + L('この解析結果には残基の原子が入っていません。ShikaMol で解析し直してください', 'This analysis has no residue atoms; analyse again in ShikaMol') + '"'}><option value="label"${o.resDraw !== 'struct' ? ' selected' : ''}>${L('名前のラベル', 'Name labels')}</option><option value="struct"${o.resDraw === 'struct' ? ' selected' : ''}>${L('側鎖の構造式', 'Side-chain structures')}</option></select>${o.resDraw === 'struct' ? `<label title="${L('主鎖（N・Cα・C・O）の結合をグレーで描き、側鎖を Chain の色で描きます', 'Main-chain bonds (N, Cα, C, O) in grey, side chains in the chain colour')}"><input type="checkbox" id="oBbGrey"${o.bbGrey ? ' checked' : ''}> ${L('主鎖をグレーに', 'Main chain in grey')}</label>` : ''}</div>
+    <div class="r"><span class="l">${L('結合の太さ', 'Bond width')}</span><select id="oBondW">${[1, 1.25, 1.5, 2, 2.5, 3].map(w => `<option value="${w}"${w === +o.bondW ? ' selected' : ''}>${w}</option>`).join('')}</select><span class="small">${L('リガンドと側鎖。相互作用の線の太さは下の表で', 'ligand and side chains; interaction lines in the table below')}</span></div>
     <div class="r"><span class="l">${L('原子名', 'Atom names')}</span><select id="oLigNames"><option value="none"${o.ligNames === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option><option value="contact"${o.ligNames === 'contact' ? ' selected' : ''}>${L('相互作用している原子', 'Atoms in contacts')}</option><option value="all"${o.ligNames === 'all' ? ' selected' : ''}>${L('すべて', 'All')}</option></select></div>
     <div class="r"><label><input type="checkbox" id="oLigC"${o.ligC ? ' checked' : ''}> ${L('炭素も元素記号で', 'Label carbons too')}</label><label><input type="checkbox" id="oLigTag"${o.ligTag ? ' checked' : ''}> ${L('名前に Chain と番号', 'Chain and number in the name')}</label></div>
     <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
@@ -1589,6 +1590,7 @@ $('#side').addEventListener('change', e => {
     case 'oLigNames': o.ligNames = t.value; return redraw();
     case 'oResDraw': o.resDraw = t.value; G.frag = {}; relayout(); panel(); return redraw();
     case 'oBbGrey': o.bbGrey = t.checked; return redraw();
+    case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLigC': o.ligC = t.checked; return redraw();
     case 'oLigTag': o.ligTag = t.checked; return redraw();
   }
