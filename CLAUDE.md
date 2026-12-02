@@ -40,8 +40,10 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   atom coordinates `xr`), `colors`, `crit`, `cut`.
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
-  group) instead of `n`/`part`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
-  (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>`.
+  group) instead of `n`/`part`. With several residues (a bonded group, or ligands and ions added to draw with it)
+  `lig.parts` lists them ({rn, ch, rs, ic, tag, c = which part}), each atom carries `r` (its residue tag) and `c`, and
+  `inner` holds the interactions between the parts (`la`, `lb`). Atom keys are then `a:<tag>:<name>`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
+  (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>` (parts joined by `+`).
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.

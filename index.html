@@ -92,12 +92,14 @@ const W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, RA
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, resDraw: 'label', bbGrey: true, bondW: 1.5,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
 // a ligand diagram has a layout of its own for each ligand copy
-const layoutKey = () => 'shikamol_dnamap_layout:' + (D ? D.name : '') + (D && D.kind === 'lig' ? `|lig|${D.lig.ch}|${D.lig.rn}${D.lig.rs}${D.lig.ic || ''}` : '');
+// a ligand diagram has a layout of its own for each ligand (or set of residues drawn together)
+const ligId = () => D.lig.parts ? D.lig.parts.map(p => `${p.ch}|${p.rn}${p.rs}${p.ic || ''}`).join('+') : `${D.lig.ch}|${D.lig.rn}${D.lig.rs}${D.lig.ic || ''}`;
+const layoutKey = () => 'shikamol_dnamap_layout:' + (D ? D.name : '') + (D && D.kind === 'lig' ? '|lig|' + ligId() : '');
 function saveLayout() { try { localStorage.setItem(layoutKey(), JSON.stringify(S)); } catch (e) {} }
 function freshLayout(old) {
   const s = {opt: DEF_OPT(), pos: {}, hidden: [], hiddenCh: [], colors: {}, names: {}};
@@ -1098,7 +1100,8 @@ const isLig = () => !!D && D.kind === 'lig';
 const LB = 26;                                     // bond length in the drawing
 const ELC = {O: '#d1342c', N: '#1f5fbf', S: '#a07800', P: '#e07b00', F: '#2a9d3c', CL: '#2a9d3c', BR: '#8b4513', I: '#7b2fa0', SE: '#a07800', B: '#c0507a'};
 const elName = e => e.length > 1 ? e[0] + e.slice(1).toLowerCase() : e;
-const akey = i => 'a:' + D.atoms[i].n;
+// atoms are known by name, with their residue when several residues are drawn (names repeat between residues)
+const akey = i => 'a:' + (D.atoms[i].r ? D.atoms[i].r + ':' : '') + D.atoms[i].n;
 // the two main axes of a set of points (power iteration on the 3 × 3 covariance; the second after removing the first)
 function mainAxes(pts) {
   const n = pts.length, c = [0, 1, 2].map(k => pts.reduce((s, p) => s + p[k], 0) / n);
@@ -1181,7 +1184,12 @@ function ligFrame() {
   }).sort((x, y) => y.fit - x.fit)[0];
   return v => { const x = v[0], y = best.m * v[1], c = Math.cos(best.th), s = Math.sin(best.th); return [x * c - y * s, x * s + y * c]; };
 }
-const ligName = () => D.lig.rn + (S.opt.ligTag ? ` (${chainName(D.lig.ch)}${D.lig.rs}${D.lig.ic || ''})` : '');
+// the name under the drawing: bonded residues joined by –, parts drawn together by +
+function ligName() {
+  if (!D.lig.parts) return D.lig.rn + (S.opt.ligTag ? ` (${chainName(D.lig.ch)}${D.lig.rs}${D.lig.ic || ''})` : '');
+  const comps = []; D.lig.parts.forEach(p => (comps[p.c] ||= []).push(p));
+  return comps.filter(Boolean).map(cm => cm.map(p => p.rn).join('–') + (S.opt.ligTag ? ` (${chainName(cm[0].ch)}${cm.map(p => p.rs + (p.ic || '')).join(',')})` : '')).join(' + ');
+}
 function autoPlaceLig(cs, keep) {
   const R = resByKey(), by = new Map(), A = D.atoms;
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
@@ -1435,12 +1443,35 @@ function drawLig() {
       const c = ligCentre(), dx = x - c[0], dy = y - c[1], l = Math.hypot(dx, dy) || 1;
       el('text', {x: (dx / l * 11).toFixed(1), y: (dy / l * 11 + 3).toFixed(1), 'font-size': 8, 'text-anchor': dx / l > 0.3 ? 'start' : dx / l < -0.3 ? 'end' : 'middle', fill: '#6b7280'}, g, a.n);
     }
-    el('title', {}, g, `${D.lig.rn} ${a.n} (${elName(a.el)}) — ${L('ドラッグで移動', 'drag to move')}`);
+    el('title', {}, g, `${a.r || D.lig.rn} ${a.n} (${elName(a.el)}) — ${L('ドラッグで移動', 'drag to move')}`);
   });
   // the ligand's name under it
   const lg = el('g', {id: 'ligand-name', transform: `translate(${S.pos.__lig})`, 'data-drag': '__lig'}, gL);
   el('text', {x: 0, y: 0, 'font-size': o.font + 2, 'text-anchor': 'middle', 'font-weight': 'bold', fill: '#111827'}, lg, ligName());
-  el('title', {}, lg, D.lig.desc || D.lig.rn);
+  el('title', {}, lg, D.lig.parts ? D.lig.parts.map(p => `${p.rn}${p.rs}${p.ic || ''} ${p.desc || ''}`).join('\n') : D.lig.desc || D.lig.rn);
+  // with several residues, each (but single atoms, whose letter says enough) gets a small draggable name
+  if (D.lig.parts && o.ligResLab) {
+    const cen = ligCentre(), gR = el('g', {id: 'ligand-residue-names'}, gL);
+    for (const p of D.lig.parts) {
+      const ix = A.map((a, i) => a.r === p.tag ? i : -1).filter(i => i >= 0); if (ix.length < 2) continue;
+      const k = '__r:' + p.tag;
+      if (!S.pos[k]) { const c = ligPoint(ix), dx = c[0] - cen[0], dy = c[1] - cen[1], l = Math.hypot(dx, dy) || 1; S.pos[k] = l < 1 ? [c[0], c[1] + 14] : [c[0] + dx / l * 14, c[1] + dy / l * 14]; }
+      const g = el('g', {transform: `translate(${S.pos[k]})`, 'data-drag': k}, gR);
+      el('text', {x: 0, y: 3.5, 'font-size': 9.5, 'text-anchor': 'middle', fill: '#6b7280', 'font-style': 'italic'}, g, `${p.rn}${p.rs}${p.ic || ''}`);
+      el('title', {}, g, `${p.desc || p.rn} — ${L('ドラッグで移動', 'drag to move')}`);
+    }
+  }
+  // interactions between the parts drawn together (a metal on the phosphates, a substrate on a cofactor)
+  const inner = (D.inner || []).filter(c => o.types[c.t] && o.types[c.t].on);
+  for (const c of inner) {
+    const ty = o.types[c.t], P1 = ligPoint(c.la), P2 = ligPoint(c.lb), dx = P2[0] - P1[0], dy = P2[1] - P1[1], l = Math.hypot(dx, dy) || 1;
+    const g1 = c.la.length > 1 || !chem.lab[c.la[0]] ? 3 : chem.gap(c.la[0], dx / l, dy / l) + 2, g2 = c.lb.length > 1 || !chem.lab[c.lb[0]] ? 3 : chem.gap(c.lb[0], -dx / l, -dy / l) + 2;
+    const e = segEnds(P1, P2, g1, g2, 0), parent = typeGroup(gLines, c.t);
+    const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
+    el('title', {}, ln, `${L(TYPES[c.t].ja, TYPES[c.t].en)}${c.sub ? ' (' + c.sub + ')' : ''}  ${c.na}–${c.nb}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`);
+    if (c.t === 'water' && o.wdot) el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent);
+    for (const [la, T] of [[c.la, P1], [c.lb, P2]]) if (la.length > 1 && !gL.querySelector(`[data-ring="${la.join(',')}"]`)) el('circle', {cx: T[0].toFixed(1), cy: T[1].toFixed(1), r: 2.4, fill: ty.c, 'data-ring': la.join(',')}, gL);
+  }
   // lines: one per residue, ligand end and type
   const groups = new Map();
   for (const c of cs) {
@@ -1476,7 +1507,7 @@ function drawLig() {
   const shownRes = [...new Set(cs.map(c => c.r))];
   for (const k of shownRes) { const r = R.get(k); if (useStruct(r)) drawFrag(gLab, k, sideChain(k, cs)); else resLabel(gLab, k); }
   const bb = gL.getBBox();
-  legends(cs, R, shownRes, [bb.x, Math.max(bb.y + bb.height, ...shownRes.map(k => S.pos[k][1])) + 40]);
+  legends(cs.concat(inner), R, shownRes, [bb.x, Math.max(bb.y + bb.height, ...shownRes.map(k => S.pos[k][1])) + 40]);
 }
 // turn or mirror the ligand about its centre. Names the user placed turn with it; the others are placed again, since
 // boxes turned as a group would overlap (they stay upright)
@@ -1526,7 +1557,7 @@ function panel() {
   const o = S.opt, R = resByKey();
   const topOpts = isLig() ? '' : G.chs.map(c => `<option value="${esc(c)}"${c === o.top ? ' selected' : ''}>${esc(c)}</option>`).join('');
   const p1 = isLig() ? '' : G.cols.map((col, c) => { const n = col.t >= 0 ? col.t : col.b, nt = D.nts[n]; return `<option value="${c}"${c === o.plus1 ? ' selected' : ''}>${esc(nt.ch)}:${esc(nt.rn)}${nt.rs}${esc(nt.ic)}</option>`; }).join('');
-  const counts = {}; D.contacts.forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
+  const counts = {}; D.contacts.concat(D.inner || []).forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
   const typeRows = TORDER.filter(t => counts[t]).map(t => {
     const s = o.types[t];
     return `<tr><td><label><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
@@ -1570,8 +1601,9 @@ function panel() {
   <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
   if (isLig()) {
     side.innerHTML = `
-  <details open><summary>${L('リガンド', 'Ligand')} ${esc(D.lig.rn)}</summary>
-    <div class="small">${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
+  <details open><summary>${L('リガンド', 'Ligand')} ${esc(ligName())}</summary>
+    <div class="small">${D.lig.parts ? D.lig.parts.map(p => `${esc(p.rn)} ${esc(p.ch)}${p.rs}${esc(p.ic || '')}${p.desc ? ' ' + esc(p.desc) : ''}`).join('<br>') : `${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')}`} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
+    ${D.lig.parts ? `<div class="r"><label><input type="checkbox" id="oLigResLab"${o.ligResLab ? ' checked' : ''}> ${L('残基ごとの名前（斜体の小さい文字）', 'A name for each residue (small italics)')}</label></div>` : ''}
     <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
     <div class="r"><span class="l">${L('残基の描き方', 'Residues as')}</span><select id="oResDraw"${D.res.some(r => r.atoms) ? '' : ' disabled title="' + L('この解析結果には残基の原子が入っていません。ShikaMol で解析し直してください', 'This analysis has no residue atoms; analyse again in ShikaMol') + '"'}><option value="label"${o.resDraw !== 'struct' ? ' selected' : ''}>${L('名前のラベル', 'Name labels')}</option><option value="struct"${o.resDraw === 'struct' ? ' selected' : ''}>${L('側鎖の構造式', 'Side-chain structures')}</option></select>${o.resDraw === 'struct' ? `<label title="${L('主鎖（N・Cα・C・O）の結合をグレーで描き、側鎖を Chain の色で描きます', 'Main-chain bonds (N, Cα, C, O) in grey, side chains in the chain colour')}"><input type="checkbox" id="oBbGrey"${o.bbGrey ? ' checked' : ''}> ${L('主鎖をグレーに', 'Main chain in grey')}</label>` : ''}</div>
     <div class="r"><span class="l">${L('結合の太さ', 'Bond width')}</span><select id="oBondW">${[1, 1.25, 1.5, 2, 2.5, 3].map(w => `<option value="${w}"${w === +o.bondW ? ' selected' : ''}>${w}</option>`).join('')}</select><span class="small">${L('リガンドと側鎖。相互作用の線の太さは下の表で', 'ligand and side chains; interaction lines in the table below')}</span></div>
@@ -1675,6 +1707,7 @@ $('#side').addEventListener('change', e => {
     case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLigC': o.ligC = t.checked; return redraw();
     case 'oLigTag': o.ligTag = t.checked; return redraw();
+    case 'oLigResLab': o.ligResLab = t.checked; return redraw();
   }
 });
 $('#side').addEventListener('click', e => {
@@ -1711,7 +1744,7 @@ $('#side').addEventListener('click', e => { if (e.target.id === 'bOrient') sendV
 $('#side').addEventListener('input', e => { if (e.target.id === 'oZoom') { S.opt.zoom = +e.target.value; fit(); saveLayout(); } });
 
 /* ---------- saving ---------- */
-const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.-]+/g, '_') + (isLig() ? `_${D.lig.rn}_${D.lig.ch}${D.lig.rs}` : '_dnamap');
+const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.-]+/g, '_') + (isLig() ? '_' + ligId().replace(/[^\w+]+/g, '_') : '_dnamap');
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function svgText() {
   const svg = $('#map').cloneNode(true);
@@ -1754,7 +1787,7 @@ function start(data, layout) {
   let old = layout;
   if (!old) try { old = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {}
   S = freshLayout(old);
-  $('#name').textContent = `${D.name}${isLig() ? ` — ${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
+  $('#name').textContent = `${D.name}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
   $('#empty').style.display = 'none';
   if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else buildLadder();
   panel(); draw(); saveLayout();
