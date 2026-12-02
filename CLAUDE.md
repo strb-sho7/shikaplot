@@ -63,7 +63,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
   (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
-  `ringsOfGraph`, `relax2D`, `drawBonds`; side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
+  `ringsOfGraph`, `relax2D`, `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
+  (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 
