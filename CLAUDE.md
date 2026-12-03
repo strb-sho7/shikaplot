@@ -26,7 +26,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 |---|---|
 | `index.html` | The whole app: HTML, CSS and one `<script>`. |
 | `README.md`, `README.ja.md` | Feature list (English, Japanese). **Update both** when a feature is added or changed. |
-| `manifest.webmanifest`, icons | PWA files; the icon is ShikaMol's deer above a DNA ladder (the favicon is an inline SVG in `index.html`). |
+| `manifest.webmanifest`, icons | PWA files; the icon is ShikaMol's deer above a DNA ladder, on white so it is told apart from ShikaMol's dark one (the favicon is an inline SVG in `index.html`). |
 
 ## How data arrive
 
