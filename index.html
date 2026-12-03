@@ -132,7 +132,7 @@ function ladderSizes() {
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, resDraw: 'label', bbGrey: true, bondW: 1.5,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -1594,19 +1594,39 @@ function ligTransform(f) {
 /* ---------- dragging labels and legends ---------- */
 let drag = null;
 const toSvg = e => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+/* which side of the nucleic acid a residue name is on, so a chain's residues on the two sides form separate groups.
+   The view down the axis and the ligand view have no sides: a chain moves as one */
+function sideOf(p) {
+  if (isDp()) return UV(p)[1] < 0 ? 0 : 1;
+  if (!isAx() && !isLig()) return p[1] < (Y.tP + Y.bP) / 2 ? 0 : 1;
+  return 0;
+}
+// with Shift held (or "move by chain" on), a residue drags its whole group: the same chain on the same side
+function dragGroup(k) {
+  const R = resByKey(), r = R.get(k);
+  if (!r) return [k];
+  const sd = sideOf(S.pos[k]);
+  return [...document.querySelectorAll('#map [data-drag]')].map(x => x.dataset.drag)
+    .filter(q => { const o = R.get(q); return o && o.ch === r.ch && S.pos[q] && sideOf(S.pos[q]) === sd; });
+}
 $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
-  drag = {k, g, p0: [p.x, p.y], start: [...S.pos[k]]};
+  const keys = (e.shiftKey || S.opt.dragChain) && !k.startsWith('a:') && !k.startsWith('__') ? dragGroup(k) : [k];
+  drag = {k, g, keys, p0: [p.x, p.y], start: [...S.pos[k]], starts: Object.fromEntries(keys.map(q => [q, [...S.pos[q]]]))};
   g.setPointerCapture(e.pointerId); e.preventDefault();
 });
 $('#map').addEventListener('pointermove', e => {
   if (!drag) return;
-  const p = toSvg(e), np = [drag.start[0] + p.x - drag.p0[0], drag.start[1] + p.y - drag.p0[1]];
+  const p = toSvg(e), dx = p.x - drag.p0[0], dy = p.y - drag.p0[1], np = [drag.start[0] + dx, drag.start[1] + dy];
   S.pos[drag.k] = np;
   if (drag.k.startsWith('a:')) { if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } }); return; }
-  drag.g.setAttribute('transform', `translate(${np[0].toFixed(1)},${np[1].toFixed(1)})`);
-  for (const upd of lineIndex.get(drag.k) || []) upd(np);
+  for (const q of drag.keys) {
+    const st = drag.starts[q], qp = [st[0] + dx, st[1] + dy]; S.pos[q] = qp;
+    const gq = q === drag.k ? drag.g : document.querySelector(`#map [data-drag="${CSS.escape(q)}"]`);
+    if (gq) gq.setAttribute('transform', `translate(${qp[0].toFixed(1)},${qp[1].toFixed(1)})`);
+    for (const upd of lineIndex.get(q) || []) upd(qp);
+  }
 });
 // labels the user has dragged, per layout: a new automatic layout after an option change leaves them where they were put
 const movedOf = () => ((S.movedK ||= {})[S.opt.kind] ||= []);
@@ -1615,7 +1635,7 @@ function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntrie
 const endDrag = () => {
   if (!drag) return;
   const p = S.pos[drag.k], m = movedOf();
-  if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5 && !m.includes(drag.k)) m.push(drag.k);
+  if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); draw();
 };
 $('#map').addEventListener('pointerup', endDrag);
@@ -1677,6 +1697,7 @@ function panel() {
 `)) + sec(L('文字・凡例・表示', 'Text, legends, view'), `
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
+    <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
@@ -1799,6 +1820,7 @@ $('#side').addEventListener('change', e => {
     case 'oBbGrey': o.bbGrey = t.checked; return redraw();
     case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLinesTop': o.linesTop = t.checked; return redraw();
+    case 'oDragChain': o.dragChain = t.checked; return saveLayout();
     // a palette replaces the colours picked one by one for those chains
     case 'oPalP': o.palP = t.value; protChains().forEach(ch => delete S.colors[ch]); panel(); return redraw();
     case 'oPalN': o.palN = t.value; [...G.byCh.keys()].forEach(ch => delete S.colors[ch]); panel(); return redraw();
