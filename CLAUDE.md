@@ -26,6 +26,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 |---|---|
 | `index.html` | The whole app: HTML, CSS and one `<script>`. |
 | `README.md`, `README.ja.md` | Feature list (English, Japanese). **Update both** when a feature is added or changed. |
+| `manifest.webmanifest`, icons | PWA files; the icon is ShikaMol's deer above a DNA ladder (the favicon is an inline SVG in `index.html`). |
 
 ## How data arrive
 
@@ -34,6 +35,9 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   localStorage `shikamol_dnamap`, then opens `../shikaplot/`. Both pages are on strb-sho7.github.io, so they share
   localStorage. A `storage` event reloads the map when ShikaMol sends a new analysis.
 - A saved JSON (`{shikamolDnaMap: 1, data, layout}`) can be opened with "Open".
+- "構造から作る…" (`#srcBox`, `srcLoad`): a PDB ID or structure file goes to a hidden ShikaMol frame (`../shikamol/?embed=shikaplot`,
+  `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which runs its own `mapBuild()` and returns the data.
+  "3D を ShikaMol で見る" opens ShikaMol in a tab (`?pdb=` or the file handed over at `#shikaplot-open-structure`).
 - Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side

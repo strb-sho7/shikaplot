@@ -6,7 +6,7 @@ Two-dimensional diagrams of protein–nucleic acid interactions, in your browser
 
 ShikaPlot draws schematic figures of how a protein contacts DNA or RNA: a ladder of the duplex with each contacting residue linked to the phosphate, sugar, base or groove it touches, and a view down the helix axis that shows at which angle each residue, helix or subunit sits. The figures are drafts for papers: every label can be dragged, and the SVG is split into named groups for Illustrator, Inkscape or PowerPoint.
 
-ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/strb-sho7/shikamol), which does the structural analysis.
+ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/strb-sho7/shikamol), which does the structural analysis. A PDB ID or a structure file can also be given to ShikaPlot directly; ShikaMol then runs hidden inside the page for the analysis (with the same criteria).
 
 **▶ Open: https://strb-sho7.github.io/shikaplot/**
 
@@ -14,15 +14,21 @@ ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/s
 
 ## How to use
 
+**In ShikaPlot alone**: under "From a structure…", enter a PDB ID or choose a structure file (.pdb / .cif, also .gz; dropping it on the page works too), pick the partner (nucleic acids or a ligand) and the distance, and press "Draw". "View in 3D (ShikaMol)" opens the same structure in ShikaMol in a new tab.
+
+**Sent from ShikaMol**:
+
 1. Open a structure in [ShikaMol](https://strb-sho7.github.io/shikamol/).
 2. In the Analysis tab, under "2D interaction diagram (ShikaPlot)", choose the partner (the nucleic acids, or one ligand copy such as ATP A501) and the contact distance, and press "Draw in ShikaPlot". ShikaPlot opens in a new tab with the result.
 3. Choose a layout, arrange the labels and save as SVG or PNG. "Save session" keeps everything as .json, to open again later (or drop it on the page).
 
-The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages are on strb-sho7.github.io); nothing is uploaded.
+The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages are on strb-sho7.github.io); neither structure files nor results are uploaded (a PDB ID is fetched from RCSB).
+
+"Close session" closes the figure after asking. The interface language (日本語 / English) is switched at the right of the header and is shared with ShikaMol.
 
 ## Features
 
-- Three layouts. The graph (vertical or horizontal) draws a base box with its sugar pentagon touching at the C1′ corner and the backbone running C3′ – phosphate – C5′; Watson–Crick pairs show two or three hydrogen bonds. RNA riboses carry a short 2′-OH stub, and contacts to the 2′-OH end on it. Nucleotide numbers go inside the sugar pentagons (default), inside the base boxes or outside the phosphates. Contacted nucleotides are filled in their strand colour (or each touched part in Okabe–Ito colours), and a touched major-groove edge gets a solid bar, a minor-groove edge three dots (distinct in greyscale too). Residue names stand in columns beside the strands (slanted 45° by default in the horizontal map, or on end or flat), coloured by chain, domain (typed as "name: chain ranges colour") or secondary structure. The ladder draws phosphate, sugar and base for each nucleotide. Marking which part is touched follows NUCPLOT (Luscombe et al. 1997) and DNAproDB (Sagendorf et al. 2017; Mitra et al. 2024)
+- Three layouts. The graph (vertical or horizontal) draws a base box with its sugar pentagon touching at the C1′ corner and the backbone running C3′ – phosphate – C5′ – C4′ (C5′ drawn by default, so the 5′ side bends as in a structural formula; it can also join C4′ directly), and a short stick (the glycosidic bond) between base and sugar (or touching); Watson–Crick pairs show two or three hydrogen bonds. RNA riboses carry a short 2′-OH stub, and contacts to the 2′-OH end on it. Nucleotide numbers go inside the sugar pentagons (default), inside the base boxes or outside the phosphates. Contacted nucleotides are filled in their strand colour (or each touched part in Okabe–Ito colours), and a touched major-groove edge gets a solid bar, a minor-groove edge three dots (distinct in greyscale too). Residue names stand in columns beside the strands (slanted 45° by default in the horizontal map, or on end or flat), coloured by chain, domain (typed as "name: chain ranges colour") or secondary structure. The ladder draws phosphate, sugar and base for each nucleotide. Marking which part is touched follows NUCPLOT (Luscombe et al. 1997) and DNAproDB (Sagendorf et al. 2017; Mitra et al. 2024)
 - "Down the axis (angles)": viewed along the DNA helix axis (a cylinder fitted to the phosphates), residues and secondary-structure elements (α4, β2 …, numbered from each chain's N-terminus) sit at the angle around the axis of the mean of their atoms touching the DNA. The radius is either a ring for the part mostly touched (major groove, minor groove, backbone) or the distance from the axis (Å). 0° is the minor-groove side of the +1 base pair, at the top or the right, clockwise (seen from the 5′ end) or counterclockwise (from the 3′ end); a slider turns the whole figure without changing the angle values (and can turn the ShikaMol 3D view along). The mean direction and angle of each chain (or domain) are drawn too. "Turn the ShikaMol 3D view to match" turns the 3D view the same way, so exported images can be laid over each other
 - Base pairs are found in this order and coloured by kind: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases keep their column and get a dashed outline. With several duplexes, one is drawn at a time
 - Residues within the chosen distance (5 Å by default) are placed next to what they touch. A line goes to the phosphate, sugar or base, with a colour and dash pattern for each interaction type (salt bridge, H-bond, water-mediated, other contact, …). The criteria are ShikaMol's. Hovering a line shows the atoms and distance (major or minor groove side for base atoms)
