@@ -99,7 +99,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
     <div id="srcPick2" hidden>
       <div class="r"><span class="l" data-t="相手|Partner">相手</span><select id="srcTarget"></select></div>
       <div class="r"><span class="l" data-t="距離|Distance">距離</span><input type="number" id="srcCut" min="3" max="6" step="0.1" value="4.0" style="width:4.5em"> Å
-        <span class="small" data-t="種類の決まった相互作用のない残基も、この距離以内なら「その他の接触」として入れます（ShikaMol の判定条件と共通）|residues without a typed interaction are drawn as &quot;other contacts&quot; within this distance (as in ShikaMol's criteria)">種類の決まった相互作用のない残基も、この距離以内なら「その他の接触」として入れます（ShikaMol の判定条件と共通）</span></div>
+        <span class="small" data-t="「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance for &quot;other contacts&quot;. It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
       <div class="r" id="srcWithRow" hidden><span class="l" data-t="一緒に描く|Draw with">一緒に描く</span><div id="srcWith"></div></div>
       <div class="r"><span class="l"></span><button id="srcRun" class="pri" data-t="図を作る|Draw">図を作る</button>
         <button id="src3d" data-t="3D を ShikaMol で見る|View in 3D (ShikaMol)" data-tt="この構造を ShikaMol の新しいタブで開きます|Opens this structure in ShikaMol in a new tab">3D を ShikaMol で見る</button></div>
@@ -2086,6 +2086,13 @@ async function srcWithFill() {
   row.hidden = !m.list.length;
 }
 $('#srcTarget').onchange = () => srcWithFill().catch(err => srcMsg(err.message, true));
+// the distance is ShikaMol's shared criterion (localStorage pdv_crit2, key cont): show its current value
+function srcCutRead() {
+  let v = 4; try { v = +(JSON.parse(localStorage.getItem('pdv_crit2') || '{}').cont) || 4; } catch (e) {}
+  $('#srcCut').value = Math.min(6, Math.max(3, v)).toFixed(1);
+}
+srcCutRead();
+window.addEventListener('storage', ev => { if (ev.key === 'pdv_crit2') srcCutRead(); });
 $('#srcCut').onchange = () => srcWithFill().catch(err => srcMsg(err.message, true));
 $('#srcRun').onclick = async () => {
   if (srcBusy) return;
