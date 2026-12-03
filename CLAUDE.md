@@ -76,7 +76,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
   domains (`parseDomains`, `domainOf`).
 - Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
-  `drawAxis`, `axLegend`.
+  `drawAxis`, `axLegend`. Chain marks: `subStyle()` (`S.opt.subStyle` line | fan | none; old `subArrows`), `G.subAngles`;
+  the draft legend (`subTxt` in `draftText`) states how they are computed, so keep the two in step. The "残基を回す" slider (`axSpin`, `spinTo`) turns the residues only; rings and ticks stay (`zB`), angles
+  are read from the ticks (`shown()`), and `axOff()` (= `ang0` − sign × spin) gives where 0° points for the note and legend.
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
   (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
@@ -96,7 +98,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
   type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
-  hal), `draftText(en)` (draft legend, Methods, references), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
+  hal), `draftText(en)` (draft legend, Methods, references), `resultsText(en)` (draft Results paragraph; `#iDoc` switches, `shikaplot_infoDoc`), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
   `shikaplot_infoShut`, draft language `shikaplot_infoLang`. Full screen: `setFigOnly` (body class `figonly`, `#fullBtn`, F / Esc).
 - Secondary structure: `sseName`, `tags(t, r, f)` / `tagW` add the chain tag and, with `S.opt.sseTag`, the element after
   every residue name (all views; the axial view puts it in `sub`). Two-column view: `G.ppW` (even box widths, `ppEven`) and
