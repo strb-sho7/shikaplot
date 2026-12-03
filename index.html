@@ -196,19 +196,13 @@ const PART_N = {P: ['リン酸', 'phosphate'], P3: ['3′ 末端のリン酸', '
 const GROOVE_N = {M: ['主溝側', 'major groove'], m: ['副溝側', 'minor groove']};
 const THREE = r => r ? r.charAt(0) + r.slice(1).toLowerCase() : '';
 
-/* geometry of the ladder: one column per base pair (or unpaired nucleotide) */
-let W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, BW = 11, RAD = {P: 8, P3: 8, S: 12, O2: 12, B: 11};
-// the ladder's sizes from the sliders (1 = the values above); rows are stacked from the part sizes and the gaps
-function ladderSizes() {
-  const z = S.opt.sz || {}, k = q => z[q] || 1, g = 16 * k('A');
-  RAD.P = RAD.P3 = 8 * k('P'); RAD.S = RAD.O2 = 12 * k('S'); BW = 11 * k('B'); BH = 22 * k('B'); RAD.B = BW;
-  W = Math.max(46 * k('W'), 2 * BW + 4, 2 * RAD.S + 6, 2 * RAD.P + 4);
-  Y.tP = 0; Y.tS = RAD.P + g + RAD.S; Y.tB = Y.tS + RAD.S + 10 * k('A'); Y.bB = Y.tB + BH + g;
-  Y.bS = Y.bB + BH + 10 * k('A') + RAD.S; Y.bP = Y.bS + RAD.S + g + RAD.P;
-}
+/* the ladder: the nucleotides of the horizontal graph view (dpSizes, drawNA), with residue names stacked in rows
+   above and below; Y.tP / Y.bP are the outer edges of the phosphates, where the rows start */
+let Y = {tP: 0, bP: 0};
+function ladderSizes() { dpSizes(); Y.bP = vPho() + DP.pr + (S.opt.ntNum === 'out' ? 14 : 0); Y.tP = -Y.bP; }
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
-const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
+const DEF_OPT = () => ({kind: 'dpV', ladV: 2, dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
   legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
@@ -228,6 +222,7 @@ function freshLayout(old) {
     // a layout saved before the graph view existed holds ladder positions
     if (!old.opt || !old.opt.kind) s.opt.kind = 'ladder';
     if (typeof s.opt.rot === 'boolean') s.opt.rot = s.opt.rot ? 'diag' : 'flat';
+    if (!old.opt || !old.opt.ladV) { if (s.posK) delete s.posK.ladder; if (s.opt.kind === 'ladder') { s.pos = {}; if (s.movedK) delete s.movedK.ladder; } }
     if (typeof s.opt.ntNum === 'boolean') s.opt.ntNum = s.opt.ntNum ? 'out' : 'none';
   }
   s.posK = s.posK || {};
@@ -307,15 +302,9 @@ function buildLadder() {
   D.pairs.forEach(([i, j, t]) => { if (partner[i] === j) ptype[i] = ptype[j] = t || 'wc'; });
   G = {cols, where, partner, ptype, byCh, row, chs, dups};
 }
-const colX = c => c * W;
-function ntPoint(n, part) {
-  const w = G.where[n]; if (!w) return null;
-  if (part === 'O2') part = 'S';
-  const x = colX(w.c);
-  // a nucleotide's own phosphate is on its 5′ side; a 3′-terminal phosphate on its 3′ side
-  if (w.row === 0) return part === 'P' ? [x - W / 2, Y.tP] : part === 'P3' ? [x + W / 2, Y.tP] : part === 'S' ? [x, Y.tS] : [x, Y.tB + BH / 2];
-  return part === 'P' ? [x + W / 2, Y.bP] : part === 'P3' ? [x - W / 2, Y.bP] : part === 'S' ? [x, Y.bS] : [x, Y.bB + BH / 2];
-}
+const colX = c => c * DP.W;
+// the ladder draws its nucleotides as the horizontal graph view does, so a point on one is the graph view's point
+function ntPoint(n, part, g) { return dpPoint(n, part, g); }
 function ntNumber(n) {
   const w = G.where[n], nt = D.nts[n];
   if (S.opt.num !== 'rel') return `${nt.rs}${nt.ic}`;
@@ -492,69 +481,21 @@ function drawLadder() {
   const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
   autoPlace(csP, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
-  // contacted parts are drawn a little darker, so a reader sees where the protein touches
-  const touched = new Set(cs.map(c => c.n + c.part));
-  const nts = D.nts;
-  // backbone: P_i – sugar_i – P_(i+1) along each chain, broken where residue numbers jump
-  for (const [ch, list] of G.byCh) list.forEach((n, k) => {
-    if (!G.where[n]) return;
-    const sP = ntPoint(n, 'S'), next = list[k + 1];
-    if (nts[n].hasP || touched.has(n + 'P')) { const pp = ntPoint(n, 'P'); el('line', {x1: pp[0], y1: pp[1], x2: sP[0], y2: sP[1], stroke: '#9aa0a6', 'stroke-width': 1.4}, gDNA); }
-    if (nts[n].p3 || touched.has(n + 'P3')) { const pp = ntPoint(n, 'P3'); el('line', {x1: sP[0], y1: sP[1], x2: pp[0], y2: pp[1], stroke: '#9aa0a6', 'stroke-width': 1.4}, gDNA); }
-    if (next !== undefined && G.where[next] && nts[next].rs - nts[n].rs === 1) {
-      const pn = ntPoint(next, 'P'); el('line', {x1: sP[0], y1: sP[1], x2: pn[0], y2: pn[1], stroke: '#9aa0a6', 'stroke-width': 1.4}, gDNA);
-    }
-  });
-  G.cols.forEach((o, c) => {
-    if (o.t >= 0 && o.b >= 0 && G.partner[o.t] === o.b) { const b = BP[G.ptype[o.t]] || BP.wc; el('line', {x1: colX(c), y1: Y.tB + BH, x2: colX(c), y2: Y.bB, stroke: b.ladder || b.c, 'stroke-width': 1.2, 'stroke-dasharray': b.dash}, gDNA); }
-  });
-  nts.forEach((nt, n) => {
-    const w = G.where[n]; if (!w) return;
-    const top = w.row === 0, x = colX(w.c), unpaired = G.partner[n] < 0;
-    if (nt.hasP || touched.has(n + 'P')) {
-      const [px, py] = ntPoint(n, 'P');
-      el('circle', {cx: px, cy: py, r: RAD.P, fill: touched.has(n + 'P') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1}, gDNA);
-      el('text', {x: px, y: py + 3, 'font-size': 8.5, 'text-anchor': 'middle', fill: '#4b5563'}, gDNA, 'P');
-    }
-    if (nt.p3 || touched.has(n + 'P3')) {
-      const [px, py] = ntPoint(n, 'P3');
-      el('circle', {cx: px, cy: py, r: RAD.P, fill: touched.has(n + 'P3') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1}, gDNA);
-      el('text', {x: px, y: py + 3, 'font-size': 8.5, 'text-anchor': 'middle', fill: '#4b5563'}, gDNA, 'P');
-    }
-    const [sx, sy] = ntPoint(n, 'S');
-    el('polygon', {points: pentagon(sx, sy, RAD.S + 1.5, top), fill: touched.has(n + 'S') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1}, gDNA);
-    const num = ntNumber(n);
-    el('text', {x: sx, y: sy + 3.2, 'font-size': num.length > 3 ? 8 : 9, 'text-anchor': 'middle', fill: '#1f2937', 'font-weight': 'bold'}, gDNA, num);
-    const by = top ? Y.tB : Y.bB;
-    el('line', {x1: x, y1: top ? sy + RAD.S : by + BH, x2: x, y2: top ? by : sy - RAD.S, stroke: '#9aa0a6', 'stroke-width': 1.2}, gDNA);
-    el('rect', {x: x - BW, y: by, width: 2 * BW, height: BH, rx: 3, fill: touched.has(n + 'B') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1,
-      'stroke-dasharray': unpaired ? '3 2' : ''}, gDNA);
-    if (S.opt.letters) el('text', {x, y: by + BH / 2 + 4, 'font-size': 11, 'text-anchor': 'middle', fill: '#111827'}, gDNA, nt.b !== 'N' ? nt.b : nt.rn);
-    el('title', {}, gDNA.lastChild || gDNA, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${unpaired ? L('（対になる塩基なし）', ' (unpaired)') : ''}`);
-  });
-  // 5′/3′ ends and the chain names of the strands
-  for (const [ch, list] of G.byCh) {
-    const ws = list.filter(n => G.where[n]); if (!ws.length) continue;
-    const a = ws[0], b = ws[ws.length - 1], top = G.where[a].row === 0;
-    const pa = ntPoint(a, 'S'), pb = ntPoint(b, 'S');
-    const left = top ? pa : pb, right = top ? pb : pa;
-    el('text', {x: left[0] - 26, y: left[1] + 4, 'font-size': 11, 'text-anchor': 'end', fill: '#374151'}, gDNA, top ? `${chainName(ch)}  5′` : `${chainName(ch)}  3′`);
-    el('text', {x: right[0] + 26, y: right[1] + 4, 'font-size': 11, fill: '#374151'}, gDNA, top ? '3′' : '5′');
-  }
+  drawNA(gDNA, cs);
   // lines: one per residue, nucleotide part and type; the closest atom pair is kept for the tooltip
   const groups = new Map();
   for (const c of cs) {
-    const k = `${c.r}#${c.n}#${c.part}`;
+    const k = `${c.r}#${c.n}#${c.part}#${c.part === 'B' ? c.g : ''}`;
     if (!groups.has(k)) groups.set(k, new Map());
     const m = groups.get(k), cur = m.get(c.t);
     if (!cur) m.set(c.t, [c]); else cur.push(c);
   }
   for (const [k, m] of groups) {
-    const [rk, n, part] = k.split('#'), T = ntPoint(+n, part), r = R.get(rk), sz = labelSize(r);
+    const [rk, n, part, g] = k.split('#'), T = ntPoint(+n, part, g), r = R.get(rk), sz = labelSize(r);
     const types = [...m.keys()].sort((a, b) => TORDER.indexOf(a) - TORDER.indexOf(b));
     types.forEach((t, i) => {
-      const o = S.opt.types[t], off = (i - (types.length - 1) / 2) * 3;
-      contactLine(typeGroup(gLines, t), rk, +n, part, t, m.get(t), np => lineEnds(np, sz, T, RAD[part] + 1, off));
+      const off = (i - (types.length - 1) / 2) * 3;
+      contactLine(typeGroup(gLines, t), rk, +n, part, t, m.get(t), np => lineEnds(np, sz, targetEnd(T, part, g, np), 0, off));
     });
   }
   // residue labels
@@ -575,9 +516,11 @@ function drawLadder() {
   // the centre line between −1 and +1
   const ys = Object.values(S.pos).map(p => p[1]);
   const y0 = Math.min(Y.tP - 30, ...ys) - 6, y1 = Math.max(Y.bP + 30, ...ys) + 6;
-  if (S.opt.num === 'rel' && S.opt.mid) el('line', {x1: colX(S.opt.plus1) - W / 2, x2: colX(S.opt.plus1) - W / 2, y1: y0, y2: y1, stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA);
+  if (S.opt.num === 'rel' && S.opt.mid) el('line', {x1: colX(S.opt.plus1) - DP.W / 2, x2: colX(S.opt.plus1) - DP.W / 2, y1: y0, y2: y1, stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA);
   const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
-  legends(br.length ? cs.concat({t: 'metal'}) : cs, R, shownRes, [xs[0], y1 + 24]);
+  const csL = br.length ? cs.concat({t: 'metal'}) : cs;
+  legends(csL, R, shownRes, [xs[0], y1 + 24]);
+  if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, y1 + 24]);
 }
 function legends(cs, R, shownRes, at) {
   if (S.opt.legend) {
@@ -834,21 +777,22 @@ function pentaUV(u, v, r, s) {
   for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; pts.push(XY(u + r * Math.sin(a), v - s * r * Math.cos(a)).map(x => x.toFixed(2)).join(',')); }
   return pts.join(' ');
 }
-function drawDp() {
-  DOMS = parseDomains();
-  // sizes from the sliders (1 = the default); numbers inside the sugars need a larger pentagon. A nucleotide is never
-  // narrower than its base box or sugar, so neighbours do not overlap
+// sizes from the sliders (1 = the default); numbers inside the sugars need a larger pentagon. A nucleotide is never
+// narrower than its base box or sugar, so neighbours do not overlap. The ladder uses the same nucleotides with wider
+// columns, because its residue names stand side by side above and below
+const line = (g, p, q, a) => el('line', {x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1), ...a}, g);
+function dpSizes() {
   const z = S.opt.sz || {}, kz = k => z[k] || 1;
   DP.bu = 9 * kz('B'); DP.bv = 12 * kz('B'); DP.sr = (S.opt.ntNum === 'sugar' ? 11 : 8) * kz('S'); DP.pr = 4 * kz('P'); DP.pd = 2 + DP.pr;
   DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A'); DP.lk = S.opt.glyLink ? 8 * kz('A') : 0; DP.c5 = S.opt.c5 ? 0.8 * DP.sr : 0;
-  DP.W = Math.max(30 * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
-  const R = resByKey(), cs = shownContacts(), nts = D.nts, {bu, bv} = DP;
-  const br = bridges(cs), csP = withBridges(cs, br);
-  autoPlaceDp(csP, true);
-  const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gRes = el('g', {id: 'residues'}, root);
+  DP.W = Math.max((S.opt.kind === 'ladder' ? 40 : 30) * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
+}
+// the nucleic acid as in a structural formula: base box, sugar pentagon with C1′ towards the base, C3′–P–C5′ backbone,
+// 2′-OH stubs on ribose, groove-edge marks; used by the graph views and the ladder
+function drawNA(gDNA, cs) {
+  const nts = D.nts, {bu, bv} = DP;
   const touched = new Set(cs.map(c => c.n + c.part + (c.part === 'B' ? c.g : ''))), hit = new Set(cs.map(c => c.n));
   const gLink = el('g', {id: 'DNA-backbone'}, gDNA), gPair = el('g', {id: 'DNA-base-pairs'}, gDNA), gNt = el('g', {id: 'DNA-nucleotides'}, gDNA);
-  const line = (g, p, q, a) => el('line', {x1: p[0].toFixed(1), y1: p[1].toFixed(1), x2: q[0].toFixed(1), y2: q[1].toFixed(1), ...a}, g);
   const bbS = {stroke: '#4b5563', 'stroke-width': 1.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round'};
   // backbone: C3′ of one sugar – phosphate – C5′ of the next
   const pt = p => p.map(x => x.toFixed(1)).join(',');
@@ -929,7 +873,16 @@ function drawDp() {
     el('text', {x: p3[0], y: p3[1] + 4, 'font-size': 12, 'font-weight': 'bold', 'text-anchor': anchor(!top), fill: col}, gDNA, '3′');
     if (vert()) el('text', {x: p5[0], y: p5[1] + (top ? -12 : 20), 'font-size': 12, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gDNA, name);
   }
-  // the centre line between −1 and +1, across the helix
+}
+function drawDp() {
+  DOMS = parseDomains();
+  dpSizes();
+  const R = resByKey(), cs = shownContacts();
+  const br = bridges(cs), csP = withBridges(cs, br);
+  autoPlaceDp(csP, true);
+  const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gRes = el('g', {id: 'residues'}, root);
+  drawNA(gDNA, cs);
+    // the centre line between −1 and +1, across the helix
   const R0 = symR(), sym = useSym(), vs = Object.entries(S.pos).filter(([k]) => !k.startsWith('__')).map(([, p]) => Math.abs(UV(p)[1]));
   const vMax = Math.max(dpBase(), ...vs) + 10;
   if (S.opt.num === 'rel' && S.opt.mid) {
@@ -1051,22 +1004,24 @@ function dpLegend(cs, R, shownRes, at) {
     for (let q = 0; q < k; q++) el('line', {x1: 170, y1: y2 + (q - (k - 1) / 2) * 2.6, x2: 192, y2: y2 + (q - (k - 1) / 2) * 2.6, stroke: o.c, 'stroke-width': k > 1 ? 1 : 1.4, 'stroke-dasharray': o.dash}, g);
     txt(198, y2, (en ? o.en : o.ja) + (k > 1 ? (en ? ' (H-bonds)' : '（水素結合の数）') : '')); y2 += 17;
   }
-  // residues: domains, chains or secondary structure
-  y2 += 6;
-  txt(170, y2, en ? 'Residues' : '残基', null, true); y2 += 17;
-  if (S.opt.resCol === 'domain') {
-    const used = new Set(shownRes.map(k => domainOf(R.get(k))));
-    DOMS.filter(d => used.has(d)).forEach(d => { txt(170, y2, d.name, readable(d.c), true); y2 += 16; });
-    if (used.has(undefined)) { txt(170, y2, en ? 'Other' : 'その他', '#7f7f7f', true); y2 += 16; }
-  } else if (S.opt.resCol === 'chain') {
-    [...new Set(shownRes.map(k => R.get(k).ch))].sort().forEach(ch => { txt(170, y2, chainName(ch), readable(chainColor(ch)), true); y2 += 16; });
-  }
-  if (useSym() || S.opt.resCol === 'ss') {
-    const sss = [...new Set(shownRes.map(k => resSS(R.get(k))))];
-    for (const ss of ['H', 'E', 'L', 'X'].filter(x => sss.includes(x))) {
-      const sg = el('g', {transform: `translate(${176},${y2})`}, g);
-      symbol(sg, ss, 5, S.opt.resCol === 'ss' ? SSC[ss].c : '#ffffff');
-      txt(190, y2, en ? SSC[ss].en : SSC[ss].ja); y2 += 16;
+  // residues: domains, chains or secondary structure (the ladder has its own legend of name boxes)
+  if (S.opt.kind !== 'ladder') {
+    y2 += 6;
+    txt(170, y2, en ? 'Residues' : '残基', null, true); y2 += 17;
+    if (S.opt.resCol === 'domain') {
+      const used = new Set(shownRes.map(k => domainOf(R.get(k))));
+      DOMS.filter(d => used.has(d)).forEach(d => { txt(170, y2, d.name, readable(d.c), true); y2 += 16; });
+      if (used.has(undefined)) { txt(170, y2, en ? 'Other' : 'その他', '#7f7f7f', true); y2 += 16; }
+    } else if (S.opt.resCol === 'chain') {
+      [...new Set(shownRes.map(k => R.get(k).ch))].sort().forEach(ch => { txt(170, y2, chainName(ch), readable(chainColor(ch)), true); y2 += 16; });
+    }
+    if (useSym() || S.opt.resCol === 'ss') {
+      const sss = [...new Set(shownRes.map(k => resSS(R.get(k))))];
+      for (const ss of ['H', 'E', 'L', 'X'].filter(x => sss.includes(x))) {
+        const sg = el('g', {transform: `translate(${176},${y2})`}, g);
+        symbol(sg, ss, 5, S.opt.resCol === 'ss' ? SSC[ss].c : '#ffffff');
+        txt(190, y2, en ? SSC[ss].en : SSC[ss].ja); y2 += 16;
+      }
     }
   }
   const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 4, width: bb.width + 8, height: bb.height + 8, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
@@ -2153,7 +2108,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>
     <div class="r"><label><input type="checkbox" id="oLet"${o.letters ? ' checked' : ''}> ${L('塩基の文字', 'Base letters')}</label></div>
     <div class="small">${L('塩基対の判定：ワトソン・クリック型（相補的な塩基でプリン N1–ピリミジン N3 ≤ 3.9 Å）、フーグスティーン型（プリン N7–ピリミジン N3 ≤ 3.5 Å）、その他（ミスマッチなど。塩基の N/O どうし ≤ 3.4 Å が 2 組以上）の順。対のない塩基は点線の枠で描きます。', 'Base pairs, in this order: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases have a dashed outline.')}</div>
-`) + (isDp() ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
+`) + (isDp() || o.kind === 'ladder' ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
     <div class="r"><span class="l">${L('塩基の塗り', 'Nucleotide fill')}</span><select id="oNtFill"><option value="strand"${o.ntFill === 'strand' ? ' selected' : ''}>${L('接触した塩基を鎖の色で', 'Contacted ones in strand colour')}</option><option value="part"${o.ntFill === 'part' ? ' selected' : ''}>${L('触れた部分（塩基・糖・リン酸）ごと', 'Each touched part (base, sugar, phosphate)')}</option></select></div>
     <div class="r"><span class="l">${L('塩基の番号', 'Numbers')}</span><select id="oNtNum"><option value="sugar"${o.ntNum === 'sugar' ? ' selected' : ''}>${L('糖（五角形）の中', 'In the sugar pentagon')}</option><option value="out"${o.ntNum === 'out' ? ' selected' : ''}>${L('リン酸の外側', 'Outside')}</option><option value="in"${o.ntNum === 'in' ? ' selected' : ''}>${L('塩基の箱の中（例：G13）', 'In the base box (e.g. G13)')}</option><option value="none"${o.ntNum === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
     <div class="r"><label><input type="checkbox" id="oGroove"${o.grooves ? ' checked' : ''}> ${L('主溝側・副溝側の印（主溝 ━ ／副溝 ･･･）', 'Groove marks (major ━ / minor ･･･)')}</label></div>
