@@ -209,7 +209,7 @@ function ladderSizes() {
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -401,9 +401,24 @@ function bridgeLine(parent, b, ends) {
   for (const k of [b.r, b.m]) { if (!lineIndex.has(k)) lineIndex.set(k, []); lineIndex.get(k).push(() => { const q = ends(); ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]); }); }
 }
 const measure = (() => { const cv = document.createElement('canvas').getContext('2d'); return (t, px, bold) => { cv.font = `${bold ? 'bold ' : ''}${px}px Arial, Helvetica, sans-serif`; return cv.measureText(t).width; }; })();
+// what follows a residue name: the chain (superscript or in brackets) and, if asked, its secondary-structure element (α2)
+const sseName = r => { const e = !ionOf(r) && r.kind !== 'lig' && ppSse(r); return e ? SSE_GREEK[e[0]] + e.slice(1) : ''; };
+function tags(t, r, f) {
+  const o = S.opt;
+  if (o.chainTag === 'sup') el('tspan', {'font-size': f * 0.72, dy: -f * 0.38}, t, chainName(r.ch));
+  else if (o.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+  const e = o.sseTag ? sseName(r) : '';
+  if (e) el('tspan', {'font-size': f * 0.8, 'font-style': 'italic', 'font-weight': 'normal', dx: f * 0.25, dy: o.chainTag === 'sup' ? f * 0.38 : undefined, class: 'sse-tag'}, t, e);
+}
+function tagW(r, f, bold) {
+  const o = S.opt, tag = o.chainTag !== 'none' ? chainName(r.ch) : '', e = o.sseTag ? sseName(r) : '';
+  return (tag ? measure(o.chainTag === 'sup' ? tag : ` (${tag})`, o.chainTag === 'sup' ? f * 0.72 : f, bold) + 1 : 0) + (e ? measure(e, f * 0.8, false) + f * 0.25 : 0);
+}
 function labelSize(r) {
-  const f = S.opt.font, tag = S.opt.chainTag !== 'none' ? chainName(r.ch) : '';
-  let w = measure(resText(r), f, false) + (tag ? measure(S.opt.chainTag === 'sup' ? tag : ` (${tag})`, S.opt.chainTag === 'sup' ? f * 0.72 : f, false) + 1 : 0);
+  const f = S.opt.font;
+  let w = measure(resText(r), f, false) + tagW(r, f, false);
+  // in the two-column view every name of a column has the width of the widest, so the column edges are straight
+  if (G && G.ppW && r.side != null) w = Math.max(w, G.ppW[r.side ? 1 : 0] - (S.opt.style === 'box' ? 10 : 4));
   return [w + (S.opt.style === 'box' ? 10 : 4), f + (S.opt.style === 'box' ? 7 : 3)];
 }
 /* first layout: each residue next to what it touches, on the side of the strand it touches most, stacked to avoid overlaps */
@@ -549,8 +564,7 @@ function drawLadder() {
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
     if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : col, 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
-    if (S.opt.chainTag === 'sup') el('tspan', {'font-size': S.opt.font * 0.72, dy: -S.opt.font * 0.38}, t, chainName(r.ch));
-    else if (S.opt.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+    tags(t, r, S.opt.font);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   }
   // protein – metal bridges, from label edge to label edge
@@ -726,8 +740,8 @@ function readable(hex) {
   return '#' + c.map(v => Math.round(v * k).toString(16).padStart(2, '0')).join('');
 }
 function textW(r) {
-  const f = S.opt.font, tag = S.opt.chainTag !== 'none' ? chainName(r.ch) : '';
-  return measure(resText(r), f, true) + (tag ? measure(S.opt.chainTag === 'sup' ? tag : ` (${tag})`, S.opt.chainTag === 'sup' ? f * 0.72 : f, true) + 1 : 0);
+  const f = S.opt.font;
+  return measure(resText(r), f, true) + tagW(r, f, true);
 }
 // extent of a residue (symbol and name) along and across the helix
 function dpExt(r) {
@@ -960,8 +974,7 @@ function drawDp() {
       // a white copy behind the name keeps it readable where lines pass (a separate element rather than paint-order,
       // which some drawing programs ignore)
       const mk = extra => { const x = el('text', {...at, 'font-size': f, 'font-weight': 'bold', ...extra}, tg, resText(r));
-        if (S.opt.chainTag === 'sup') el('tspan', {'font-size': f * 0.72, dy: -f * 0.38}, x, chainName(r.ch));
-        else if (S.opt.chainTag === 'paren') el('tspan', {}, x, ` (${chainName(r.ch)})`);
+        tags(x, r, f);
         return x; };
       if (S.opt.halo !== false) mk({fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', class: 'halo'});
       const t = mk({fill: S.opt.resCol === 'ss' ? '#111827' : readable(col)});
@@ -1143,7 +1156,7 @@ function drawAxis() {
   cs.forEach(c => { if (!c.xr) return; if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
   const mk = (key, list, extra) => { const p = [0, 1, 2].map(j => list.reduce((s, c) => s + c.xr[j], 0) / list.length); return {key, list, n: list.length, part: mainPart(list), typed: list.some(c => c.t !== 'cont'), ...H.cyl(p), ...extra}; };
   const pts = [];
-  if (o.axLevel !== 'sse') for (const [key, list] of by) { const r = R.get(key); pts.push(mk(key, list, {res: r, ss: resSS(r), col: resColor(r), label: resText(r), sub: o.chainTag !== 'none' ? chainName(r.ch) : ''})); }
+  if (o.axLevel !== 'sse') for (const [key, list] of by) { const r = R.get(key); pts.push(mk(key, list, {res: r, ss: resSS(r), col: resColor(r), label: resText(r), sub: [o.chainTag !== 'none' ? chainName(r.ch) : '', o.sseTag ? sseName(r) : ''].filter(Boolean).join(' ')})); }
   if (o.axLevel !== 'res') {
     const el2 = new Map();
     for (const [key, list] of by) { const r = R.get(key); if (!r.sse) continue; const kk = `sse:${r.ch}:${r.sse}`; if (!el2.has(kk)) el2.set(kk, {list: [], r}); el2.get(kk).list.push(...list); }
@@ -1452,8 +1465,7 @@ function resLabel(parent, k) {
   const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, parent);
   if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
   const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : readable(col), 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
-  if (S.opt.chainTag === 'sup') el('tspan', {'font-size': S.opt.font * 0.72, dy: -S.opt.font * 0.38}, t, chainName(r.ch));
-  else if (S.opt.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+  tags(t, r, S.opt.font);
   el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   return g;
 }
@@ -1626,8 +1638,7 @@ function drawFrag(parent, k, f) {
   if (!f.bonds.length) el('circle', {cx: f.P[0][0], cy: f.P[0][1], r: 2.5, fill: col}, g);
   drawLabels(g, chem, pt);
   const t = el('text', {x: f.nameAt[0].toFixed(1), y: (f.nameAt[1] + o.font * 0.36).toFixed(1), 'font-size': o.font, 'text-anchor': 'middle', fill: col, 'font-weight': 'bold'}, g, resText(r));
-  if (o.chainTag === 'sup') el('tspan', {'font-size': o.font * 0.72, dy: -o.font * 0.38}, t, chainName(r.ch));
-  else if (o.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+  tags(t, r, o.font);
   el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
 }
 // a line between two points, shortened at each end and shifted sideways by off
@@ -1812,7 +1823,10 @@ function autoPlacePP(cols, keep) {
   });
 }
 function drawPP() {
-  const o = S.opt, R = resByKey(), cs = ppShown(), cols = ppColumns(cs), X = ppX(), h = ppRowH();
+  const o = S.opt, R = resByKey(), cs = ppShown(), cols = ppColumns(cs);
+  G.ppW = null;
+  if (o.ppEven !== false) G.ppW = cols.map(bs => Math.max(0, ...bs.flatMap(b => b.res).map(r => labelSize(r)[0])));
+  const X = ppX(), h = ppRowH();
   autoPlacePP(cols, true);
   const gLines = el('g', {id: 'interactions'}, root), gSse = el('g', {id: 'elements'}, root), gLab = el('g', {id: 'residues'}, root);
   // lines: one per residue pair and type, from the edge of one name to the edge of the other; several types side by side
@@ -1849,17 +1863,21 @@ function drawPP() {
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
     if (o.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: o.font * 0.36, 'font-size': o.font, 'text-anchor': 'middle', fill: o.style === 'box' ? '#111827' : readable(col), 'font-weight': o.style === 'box' ? '' : 'bold'}, g, resText(r));
-    if (o.chainTag === 'sup') el('tspan', {'font-size': o.font * 0.72, dy: -o.font * 0.38}, t, chainName(r.ch));
-    else if (o.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+    tags(t, r, o.font);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic}${r.sse ? ' · ' + SSE_GREEK[r.sse[0]] + r.sse.slice(1) : ''}${r.bsa ? ` · ${L('埋没', 'buried')} ${r.bsa} Å²` : ''} — ${L('ドラッグで移動', 'drag to move')}`);
   }
-  // element bars outside the names: drawn from where the names are now, so they follow names moved by hand
+  // element bars outside the names: drawn from where the names are now, so they follow names moved by hand.
+  // Names are centred and differ in width, so the bars of a column share one line, outside its widest name; only an
+  // element whose names were moved away from the column gets a line of its own
   if (o.ppSse) cols.forEach((blocks, s) => {
+    const all = blocks.flatMap(b => b.res), xs = all.map(r => S.pos[r.key][0]).sort((a, b) => a - b), mid = xs[xs.length >> 1];
+    const edge = rs => s === 0 ? Math.min(...rs.map(r => S.pos[r.key][0] - labelSize(r)[0] / 2)) : Math.max(...rs.map(r => S.pos[r.key][0] + labelSize(r)[0] / 2));
+    const inCol = r => Math.abs(S.pos[r.key][0] - mid) < o.font * 3, colEdge = edge(all.filter(inCol));
     for (const b of blocks) {
       if (!b.sse) continue;
       const ps = b.res.map(r => [S.pos[r.key], labelSize(r)]);
       const y0 = Math.min(...ps.map(([p, z]) => p[1] - z[1] / 2)), y1 = Math.max(...ps.map(([p, z]) => p[1] + z[1] / 2));
-      const xe = s === 0 ? Math.min(...ps.map(([p, z]) => p[0] - z[0] / 2)) - 7 : Math.max(...ps.map(([p, z]) => p[0] + z[0] / 2)) + 7;
+      const xe = (b.res.every(inCol) ? colEdge : edge(b.res)) + (s === 0 ? -7 : 7);
       const bw = 7, x0 = s === 0 ? xe - bw : xe, c = SSC[b.sse[0]].c;
       const g = el('g', {class: 'sse'}, gSse);
       if (b.sse[0] === 'H') el('rect', {x: x0, y: y0, width: bw, height: Math.max(y1 - y0, bw), rx: bw / 2, fill: c, stroke: '#4b5563', 'stroke-width': 0.8}, g);
@@ -2018,7 +2036,6 @@ function panel() {
   const pane = (k, html) => `<div class="ptab${k === ptab ? ' on' : ''}" data-pane="${k}">${html}</div>`;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
     <div class="r"><span class="l">${L('相手側の並び', 'Partner order')}</span><select id="oPpOrder"><option value="cross"${o.ppOrder === 'cross' ? ' selected' : ''}>${L('線の交差が少ない順', 'Fewest crossings')}</option><option value="seq"${o.ppOrder === 'seq' ? ' selected' : ''}>${L('配列の順', 'Sequence order')}</option></select></div>
-    <div class="r"><label><input type="checkbox" id="oPpSse"${o.ppSse ? ' checked' : ''}> ${L('二次構造要素の帯（α・β）', 'Secondary-structure bars (α, β)')}</label></div>
     <div class="r"><span class="l">${L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
     ${D.pp.sym2 ? `<div class="r"><label title="${L('2 回軸の界面では、同じ残基の組が向きを変えて 2 回出ます（どちらも実在する接触）。図では 1 回ずつにまとめられます', 'Across a 2-fold axis each residue pair appears twice, turned round (both are real contacts); the figure can show each once')}"><input type="checkbox" id="oPpFold"${o.ppFold ? ' checked' : ''}> ${L('2 回軸の組を 1 回だけ表示', 'Show 2-fold pairs once')}</label></div>` : ''}
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
@@ -2058,11 +2075,15 @@ function panel() {
   const protTab = sec(L('残基の表示', 'Residues shown as'), `
     ${isDp() || isAx() ? `<div class="r"><span class="l">${L('残基の色', 'Residue colour')}</span><select id="oResCol"><option value="chain"${o.resCol === 'chain' ? ' selected' : ''}>${L('Chain', 'Chain')}</option><option value="domain"${o.resCol === 'domain' ? ' selected' : ''}>${L('ドメイン（下で指定）', 'Domain (set below)')}</option><option value="ss"${o.resCol === 'ss' ? ' selected' : ''}>${L('二次構造', 'Secondary structure')}</option></select></div>` : ''}
     <div class="r"><span class="l">${L('Chain の配色', 'Chain palette')}</span>${pal('oPalP', o.palP || 'mol', [['mol', L('ShikaMol の色', 'As in ShikaMol')], ...PALN])}</div>
-    ${isDp() ? `    <div class="r"><label><input type="checkbox" id="oResLab"${o.resLab ? ' checked' : ''}> ${L('残基名', 'Residue names')}</label><label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('二次構造の記号', 'Secondary-structure symbol')}</label></div>
+    ${isDp() ? `    <div class="r"><label><input type="checkbox" id="oResLab"${o.resLab ? ' checked' : ''}> ${L('残基名', 'Residue names')}</label></div>
 ` : ''}
+    <div class="r" title="${L('α・β の番号は Chain ごとに N 末端から数えます（ShikaMol が構造から判定した二次構造）', 'α and β are numbered from the N-terminus of each chain (secondary structure as ShikaMol found it in the structure)')}"><span class="l">${L('二次構造', 'Secondary structure')}</span>
+      <label><input type="checkbox" id="oSseTag"${o.sseTag ? ' checked' : ''}> ${L('名前に添える（α2・β3）', 'After the name (α2, β3)')}</label>
+      ${isPP() ? `<label><input type="checkbox" id="oPpSse"${o.ppSse ? ' checked' : ''}> ${L('要素の帯', 'Element bars')}</label>` : ''}
+      ${isDp() ? `<label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('記号（○△□）', 'Symbol (○△□)')}</label>` : ''}</div>
     <div class="r"><span class="l">${L('表記', 'Format')}</span><select id="oFmt"><option value="1"${o.fmt === '1' ? ' selected' : ''}>K70</option><option value="3"${o.fmt === '3' ? ' selected' : ''}>Lys70</option></select>
       <select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
-    <div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>
+    <div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
     </div>`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
     <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
@@ -2130,6 +2151,8 @@ $('#side').addEventListener('change', e => {
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
+    case 'oSseTag': o.sseTag = t.checked; relayout(); return redraw();
+    case 'oPpEven': o.ppEven = t.checked; return redraw();
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     case 'oNtNum': o.ntNum = t.value; relayout(); return redraw();
     case 'oNtFill': o.ntFill = t.value; return redraw();
@@ -2426,7 +2449,7 @@ function draftText(en) {
     : Lx(`${prot} と ${part} の相互作用`, `the interactions of ${prot} with the ${part}`);
   const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
   const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
-  const legend = en
+  let legend = en
     ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}`
     : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}`;
   const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
@@ -2439,6 +2462,9 @@ function draftText(en) {
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
+  // the secondary-structure names (α2, β3) in the figure follow ShikaMol's numbering, which a reader needs to know
+  const sseShown = (o.sseTag || (isPP() && o.ppSse) || (isAx() && o.axLevel !== 'res')) && D.res.some(r => ppSse(r));
+  if (sseShown) legend += en ? ' Helices (α) and strands (β) are numbered from the N-terminus of each chain.' : 'ヘリックス（α）とストランド（β）は Chain ごとに N 末端から番号を付けた。';
   return {legend, methods, refs};
 }
 // the whole pane as plain text, for the clipboard (as ShikaMol's "figure information")
