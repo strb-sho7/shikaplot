@@ -71,7 +71,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `axis` (down the axis), `ladder`. Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners.
-- Ladder view: `drawLadder`, `autoPlace`, `ntPoint`.
+- Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
+  `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
   domains (`parseDomains`, `domainOf`).
 - Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
@@ -89,7 +90,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
   (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
   `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
-  `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()`.
+  `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
