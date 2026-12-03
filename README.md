@@ -19,7 +19,7 @@ ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/s
 **Sent from ShikaMol**:
 
 1. Open a structure in [ShikaMol](https://strb-sho7.github.io/shikamol/).
-2. In the Analysis tab, under "2D interaction diagram (ShikaPlot)", choose the partner (the nucleic acids, or one ligand copy such as ATP A501) and the contact distance, and press "Draw in ShikaPlot". ShikaPlot opens in a new tab with the result. Protein–protein interfaces (between chains, or with a symmetry copy) are sent with "Draw in ShikaPlot" on each row of the "Chain interactions and interface area" table at the bottom.
+2. In the Analysis tab, under "2D interaction diagram (ShikaPlot)", choose the partner (the nucleic acids, or one ligand copy such as ATP A501) and the contact distance, and press "Draw in ShikaPlot". ShikaPlot opens in a new tab with the result, a new tab for each figure sent, so earlier ones stay open for comparison (a reload keeps the tab's figure; the browser keeps the last 30 figures sent). Protein–protein interfaces (between chains, or with a symmetry copy) are sent with "Draw in ShikaPlot" on each row of the "Chain interactions and interface area" table at the bottom.
 3. Choose a layout, arrange the labels and save as SVG or PNG. "Save session" keeps everything as .json, to open again later (or drop it on the page).
 
 The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages are on strb-sho7.github.io); neither structure files nor results are uploaded (a PDB ID is fetched from RCSB).
