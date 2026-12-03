@@ -2502,6 +2502,90 @@ function draftText(en) {
   if (sseShown) legend += en ? ' Helices (α) and strands (β) are numbered from the N-terminus of each chain.' : 'ヘリックス（α）とストランド（β）は Chain ごとに N 末端から番号を付けた。';
   return {legend, methods, refs};
 }
+// a draft Results paragraph: the interactions the figure shows, in words. It lists, it does not interpret; the
+// owner turns it into prose and adds the biology
+const TYPE_EN1 = {salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
+  catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts'};
+function resultsText(en) {
+  const k = infoCounts(), R = resByKey(), Lx = (ja, e) => en ? e : ja, cs = k.cs.filter(c => c.t !== 'cont');
+  const and = l => !l.length ? '' : en ? (l.length < 3 ? l.join(' and ') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]) : l.join('、');
+  const uniq = l => [...new Set(l)], cap = t => /^[a-z]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t;
+  const tn = (t, many) => en ? (many ? TYPE_EN[t] : TYPE_EN1[t]) : tjaTxt(t);
+  const order = (a, b) => { const ra = R.get(a), rb = R.get(b); return ra && rb ? (ra.ch < rb.ch ? -1 : ra.ch > rb.ch ? 1 : ra.rs - rb.rs) : 0; };
+  const protChs = uniq([...R.values()].filter(r => r.kind === 'prot').map(r => r.ch));
+  const rName = key => { const r = R.get(key); if (!r) return key; return resText(r) + (protChs.length > 1 && r.kind === 'prot' && !isPP() ? `(${chainName(r.ch)})` : ''); };
+  if (isPP()) {
+    const sides = [D.pp.chA, D.pp.chB === '*' ? Lx('相手側', 'the partner') : D.pp.chB], out = [];
+    const a = D.ana;
+    out.push(en ? `The interface between chain ${sides[0]} and ${D.pp.chB === '*' ? 'the rest of the structure' : 'chain ' + sides[1]}${a && a.iface != null ? ` buries ${a.total} Å² (interface area ${a.iface} Å²) and` : ''} involves ${k.side[0]} residues of chain ${sides[0]} and ${k.side[1]} of ${D.pp.chB === '*' ? 'the partner' : 'chain ' + sides[1]}.`
+      : `Chain ${sides[0]} と ${D.pp.chB === '*' ? 'それ以外' : 'Chain ' + sides[1]} の界面${a && a.iface != null ? `（埋没表面積 ${a.total} Å²、界面面積 ${a.iface} Å²）` : ''}には、Chain ${sides[0]} 側の ${k.side[0]} 残基と${D.pp.chB === '*' ? '相手側' : ' Chain ' + sides[1] + ' 側'}の ${k.side[1]} 残基が関わる。`);
+    for (const t of TORDER.filter(t => t !== 'cont')) {
+      const pairs = uniq(cs.filter(c => c.t === t).map(c => `${rName(c.a)}–${rName(c.b)}`));
+      if (pairs.length) out.push(en ? `${cap(TYPE_EN[t])}: ${and(pairs)}.` : `${tjaTxt(t)}：${and(pairs)}。`);
+    }
+    const sse = side => uniq([...new Set(k.cs.flatMap(cRes))].map(key => R.get(key)).filter(r => r && (r.side ? 1 : 0) === side && sseName(r)).sort((x, y) => x.rs - y.rs).map(sseName));
+    const s0 = sse(0), s1 = sse(1);
+    if (s0.length || s1.length) out.push(en ? `Secondary-structure elements at the interface: ${s0.length ? `${and(s0)} of chain ${sides[0]}` : ''}${s0.length && s1.length ? '; ' : ''}${s1.length ? `${and(s1)} of ${D.pp.chB === '*' ? 'the partner' : 'chain ' + sides[1]}` : ''}.`
+      : `界面の二次構造要素：${s0.length ? `Chain ${sides[0]} の ${and(s0)}` : ''}${s0.length && s1.length ? '、' : ''}${s1.length ? `${D.pp.chB === '*' ? '相手側' : 'Chain ' + sides[1]} の ${and(s1)}` : ''}。`);
+    return out.join(en ? ' ' : '');
+  }
+  if (isLig()) {
+    const part = partnerOf(en).replace(/^(リガンド|ligand) /, ''), out = [];
+    const atoms = c => uniq((c.la || []).map(i => D.atoms[i] && D.atoms[i].n).filter(Boolean));
+    out.push(en ? `${part} is surrounded by ${k.shown} residues, ${k.typed} of which form specific interactions.` : `${part} の周囲には ${k.shown} 残基があり、そのうち ${k.typed} 残基が特異的な相互作用を形成する。`);
+    for (const t of TORDER.filter(t => t !== 'cont')) {
+      const by = new Map(); cs.filter(c => c.t === t).forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(...atoms(c)); });
+      if (!by.size) continue;
+      const items = [...by].sort((x, y) => order(x[0], y[0])).map(([key, at]) => `${rName(key)}${t !== 'hyd' && at.length ? ` (${uniq(at).join(', ')})` : ''}`);
+      out.push(en ? `${cap(TYPE_EN[t])}: ${and(items)}.` : `${tjaTxt(t)}：${and(items)}。`);
+    }
+    if (cs.some(c => c.t !== 'hyd' && c.la)) out.push(Lx('（括弧内はリガンド側の原子）', '(Ligand atoms in parentheses.)'));
+    return out.join(en ? ' ' : '');
+  }
+  // nucleic acids: residues reading the bases (by groove) first, then those on the backbone
+  const nts = D.nts, chsN = uniq(nts.filter((nt, n) => G.where[n]).map(nt => nt.ch));
+  const ntN = n => { const nt = nts[n], b = nt.b !== 'N' ? nt.b : nt.rn; return S.opt.num === 'rel' ? b + ntNumber(n).replace('-', '−') : b + nt.rs + (nt.ic || '') + (chsN.length > 1 ? Lx(`（${chainName(nt.ch)}）`, ` (${chainName(nt.ch)})`) : ''); };
+  const PN = {P: ['リン酸', 'phosphate'], P3: ['3′ 末端リン酸', "3′-terminal phosphate"], S: ['糖', 'sugar'], O2: ['2′-OH', '2′-OH']};
+  const target = (part, ns, pl) => part === 'B' ? and(ns.map(n => { const at = uniq(pl.filter(c => c.n === n).map(c => c.na).filter(Boolean)); return ntN(n) + (at.length ? ` (${at.join(', ')})` : ''); }))
+    : en ? `the ${PN[part][1]}${ns.length > 1 ? 's' : ''} of ${and(ns.map(ntN))}` : `${and(ns.map(ntN))} の${PN[part][0]}`;
+  const phrase = list => {
+    const bits = [];
+    for (const t of TORDER.filter(t => list.some(c => c.t === t))) {
+      const tl = list.filter(c => c.t === t), tg = [];
+      for (const part of ['B', 'P', 'P3', 'S', 'O2']) {
+        const pl = tl.filter(c => c.part === part); if (!pl.length) continue;
+        const ns = uniq(pl.map(c => c.n)).sort((x, y) => G.where[x].c - G.where[y].c);
+        tg.push(target(part, ns, pl));
+      }
+      bits.push(en ? `${tn(t, tl.length > 1)} with ${and(tg)}` : `${and(tg)}と${tjaTxt(t)}`);
+    }
+    return en ? bits.join('; ') : bits.join('、');
+  };
+  const by = new Map(); cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
+  const keys = [...by.keys()].sort(order), grp = {M: [], m: [], B: [], bb: []};
+  for (const key of keys) {
+    const l = by.get(key), b = l.filter(c => c.part === 'B');
+    if (!b.length) { grp.bb.push(key); continue; }
+    const gs = uniq(b.map(c => c.g).filter(Boolean));
+    grp[gs.length === 1 ? gs[0] : 'B'].push(key);
+  }
+  const item = key => en ? `${rName(key)} (${phrase(by.get(key))})` : `${rName(key)}（${phrase(by.get(key))}）`;
+  const prot = proteinOf(k.cs, en), na = partnerOf(en).split(' ')[0], out = [];
+  out.push(en ? `${prot[0].toUpperCase() + prot.replace(/, ([^,]*)$/, ' and $1').slice(1)} contact${/^chains/.test(prot) ? '' : 's'} the ${na} through ${k.shown} residues, ${k.typed} of which form specific interactions.`
+    : `${prot} は ${k.shown} 残基で${na}に接し、そのうち ${k.typed} 残基が特異的な相互作用を形成する。`);
+  const v = l => l.length > 1 ? 'contact' : 'contacts';
+  if (grp.M.length) out.push(en ? `In the major groove, ${and(grp.M.map(item))} ${v(grp.M)} the bases.` : `主溝側では、${and(grp.M.map(item))}が塩基に接する。`);
+  if (grp.m.length) out.push(en ? `In the minor groove, ${and(grp.m.map(item))} ${v(grp.m)} the bases.` : `副溝側では、${and(grp.m.map(item))}が塩基に接する。`);
+  if (grp.B.length) out.push(en ? `Other base contacts are made by ${and(grp.B.map(item))}.` : `ほかに、${and(grp.B.map(item))}が塩基に接する。`);
+  // the backbone by interaction type, as a Results section usually puts it
+  if (grp.bb.length) {
+    const tl = TORDER.filter(t => grp.bb.some(key => by.get(key).some(c => c.t === t))).map(t => [t, grp.bb.filter(key => by.get(key).some(c => c.t === t)).map(rName)]);
+    out.push(en ? `The sugar–phosphate backbone is held by ${and(tl.map(([t, l]) => `${TYPE_EN[t]} from ${and(l)}`))}.`
+      : `糖–リン酸骨格には、${tl.map(([t, l]) => `${and(l)}が${tjaTxt(t)}で`).join('、')}結合する。`);
+  }
+  if (!keys.length) out.push(Lx('図には特異的な相互作用がありません（接触だけ）。', 'The figure shows no specific interactions (contacts only).'));
+  return out.join(en ? ' ' : '');
+}
 // the whole pane as plain text, for the clipboard (as ShikaMol's "figure information")
 function infoText() {
   const k = infoCounts(), a = D.ana, out = [];
@@ -2510,11 +2594,12 @@ function infoText() {
   out.push(L(`描いている残基 ${k.shown}（相互作用あり ${k.typed}・接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}）、描いていない残基 ${k.byHand + k.filtered}`,
     `Residues drawn ${k.shown} (with interactions ${k.typed}, contacts only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}); not drawn ${k.byHand + k.filtered}`));
   TORDER.filter(t => k.lines[t]).forEach(t => out.push(`  ${L(TYPES[t].ja, TYPES[t].en)}: ${k.lines[t]}  ${critOf(t, EN) || ''}`));
-  for (const en of [true, false]) { const d = draftText(en); out.push('', en ? 'Draft legend' : '図の説明文（下書き）', d.legend, '', en ? 'Draft methods' : 'Methods（下書き）', d.methods); }
+  for (const en of [true, false]) { const d = draftText(en); out.push('', en ? 'Draft legend' : '図の説明文（下書き）', d.legend, '', en ? 'Draft results' : '本文（Results の下書き）', resultsText(en), '', en ? 'Draft methods' : 'Methods（下書き）', d.methods); }
   out.push('', 'References', ...draftText(true).refs);
   return out.join('\n');
 }
 let infoLang = (() => { try { return localStorage.getItem('shikaplot_infoLang') || 'en'; } catch (e) { return 'en'; } })();
+let infoDoc = (() => { try { return localStorage.getItem('shikaplot_infoDoc') || 'leg'; } catch (e) { return 'leg'; } })();
 let infoShut = (() => { try { return localStorage.getItem('shikaplot_infoShut') === '1'; } catch (e) { return false; } })();
 function infoUpdate() {
   const box = $('#info');
@@ -2545,9 +2630,9 @@ function infoUpdate() {
       ${!S.opt.onlyCont ? `<div class="small">${L('接触だけの残基は描いていません（「相互作用」タブで切り替え）', 'Residues with contacts only are not drawn (switch in the Interactions tab)')}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
       <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
-    <div><h4>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')} <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
-      <textarea id="iDraft" readonly>${esc(d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
-      <div class="small">${L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
+    <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
+      <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
+      <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
   </div>
   <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「2D 相互作用図」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "2D interaction diagram"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
   box.scrollTop = scroll;
@@ -2566,7 +2651,9 @@ $('#info').addEventListener('click', async e => {
     window.open('../shikamol/' + (/^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? '?pdb=' + D.name : ''), '_blank');
   }
 });
-$('#info').addEventListener('change', e => { if (e.target.id !== 'iLang') return; infoLang = e.target.value; try { localStorage.setItem('shikaplot_infoLang', infoLang); } catch (er) {} infoUpdate(); });
+$('#info').addEventListener('change', e => {
+  if (e.target.id === 'iDoc') { infoDoc = e.target.value; try { localStorage.setItem('shikaplot_infoDoc', infoDoc); } catch (er) {} return infoUpdate(); }
+  if (e.target.id !== 'iLang') return; infoLang = e.target.value; try { localStorage.setItem('shikaplot_infoLang', infoLang); } catch (er) {} infoUpdate(); });
 // drag the bar above the pane to change its height (kept in this browser)
 {
   const bar = $('#ibar'), DEF = 210, KEY = 'shikaplot_infoH';
