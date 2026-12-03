@@ -2003,6 +2003,8 @@ $('#map').addEventListener('pointerup', endDrag);
 $('#map').addEventListener('pointercancel', endDrag);
 
 /* ---------- side panel ---------- */
+// each layout keeps its own label positions (S.posK), so switching back finds them where they were
+function setKind(k) { const o = S.opt; if (k === o.kind) return; S.posK[o.kind] = S.pos; o.kind = k; S.pos = S.posK[k] || {}; panel(); redraw(); }
 function panel() {
   const side = $('#side');
   if (!D) { side.innerHTML = ''; return; }
@@ -2048,8 +2050,8 @@ function panel() {
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order).')}</div>
 `) : sec(L('図の型', 'Layout'), `
-    <div class="r"><select id="oKind"><option value="dpV"${o.kind === 'dpV' ? ' selected' : ''}>${L('グラフ型（縦）', 'Graph (vertical)')}</option><option value="dpH"${o.kind === 'dpH' ? ' selected' : ''}>${L('グラフ型（横）', 'Graph (horizontal)')}</option><option value="axis"${o.kind === 'axis' ? ' selected' : ''}>${L('軸方向から（角度）', 'Down the axis (angles)')}</option><option value="ladder"${o.kind === 'ladder' ? ' selected' : ''}>${L('はしご図（リン酸・糖・塩基）', 'Ladder (phosphate, sugar, base)')}</option></select></div>
-    ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
+    <div class="r"><select id="oKind"><option value="dpV"${o.kind === 'dpV' ? ' selected' : ''}>${L('展開図（縦）', 'Unrolled (vertical)')}</option><option value="dpH"${o.kind === 'dpH' || o.kind === 'ladder' ? ' selected' : ''}>${L('展開図（横）', 'Unrolled (horizontal)')}</option><option value="axis"${o.kind === 'axis' ? ' selected' : ''}>${L('軸方向から（角度）', 'Down the axis (angles)')}</option></select></div>
+    ${isDp() || o.kind === 'ladder' ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.kind !== 'ladder' && o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.kind !== 'ladder' && o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option>${o.kind === 'dpV' ? '' : `<option value="ladder"${o.kind === 'ladder' ? ' selected' : ''}>${L('近くに散らす・横書きの名前（旧はしご図）', 'Near what they touch, flat names (former ladder)')}</option>`}</select></div>` : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
@@ -2155,13 +2157,15 @@ $('#side').addEventListener('change', e => {
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
   switch (t.id) {
-    case 'oKind': S.posK[o.kind] = S.pos; o.kind = t.value; S.pos = S.posK[o.kind] || {}; panel(); return redraw();
+    case 'oKind': return setKind(t.value === 'dpH' && o.kind === 'ladder' ? 'ladder' : t.value);
+    case 'oPlace': if (t.value === 'ladder') return setKind('ladder');
+      o.place = t.value; if (o.kind === 'ladder') return setKind('dpH');
+      relayout(); return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
     case 'oSseTag': o.sseTag = t.checked; relayout(); return redraw();
     case 'oPpEven': o.ppEven = t.checked; return redraw();
-    case 'oPlace': o.place = t.value; relayout(); return redraw();
     case 'oNtNum': o.ntNum = t.value; relayout(); return redraw();
     case 'oNtFill': o.ntFill = t.value; return redraw();
     case 'oGroove': o.grooves = t.checked; return redraw();
