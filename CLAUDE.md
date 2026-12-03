@@ -67,6 +67,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
   `ringsOfGraph`, `relax2D`, `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
   (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
+- Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
+  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
+  `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol).
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 

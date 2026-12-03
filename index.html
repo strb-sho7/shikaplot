@@ -23,6 +23,11 @@ code { color: #c9d1dc; background: var(--field); padding: 0 3px; border-radius: 
 main { flex: 1; display: flex; min-height: 0; }
 aside { width: var(--sw); flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 10px 20px; }
 aside details { border-bottom: 1px solid var(--line); padding: 6px 0; }
+#ptabs { position: sticky; top: -6px; z-index: 2; display: flex; gap: 2px; margin: -6px -10px 4px; padding: 6px 8px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+#ptabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--sub); padding: 6px 4px; }
+#ptabs button.on { color: var(--text); border-bottom-color: var(--acc); background: #5aa9ff14; }
+.ptab { display: none; }
+.ptab.on { display: block; }
 aside summary { font-weight: 600; cursor: pointer; }
 .r { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
 .r > span.l { width: 92px; color: var(--sub); flex: none; }
@@ -55,8 +60,8 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
   <h1>ShikaPlot</h1>
   <span class="name" id="name"></span>
   <button id="bReset" data-t="配置を自動に戻す|Auto layout" title="">配置を自動に戻す</button>
-  <button id="bSave" data-t="保存（JSON）|Save (JSON)">保存（JSON）</button>
-  <button id="bOpen" data-t="開く|Open">開く</button>
+  <button id="bSave" data-t="セッションを保存|Save session" data-tt="解析結果と図の配置・設定を .json に保存します。「セッションを開く」かページへのドロップで続きから編集できます|Saves the analysis with the layout and settings as .json; open it again (or drop it on the page) to continue">セッションを保存</button>
+  <button id="bOpen" data-t="セッションを開く|Open session" data-tt="保存したセッション（.json）を開きます。ページにドロップしても開けます|Opens a saved session (.json); dropping it on the page works too">セッションを開く</button>
   <button id="bPng" data-t="PNG 保存|Save PNG">PNG 保存</button>
   <button id="bSvg" class="pri" data-t="SVG 保存|Save SVG">SVG 保存</button>
   <input type="file" id="file" accept=".json,application/json" hidden>
@@ -119,7 +124,7 @@ const W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, RA
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, resDraw: 'label', bbGrey: true, bondW: 1.5,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -242,7 +247,19 @@ function shownContacts() {
     && (S.opt.onlyCont || typed.has(c.r)));
 }
 function chainName(ch) { return S.names[ch] || ch; }
-function chainColor(ch) { return S.colors[ch] || (D.colors && D.colors[ch]) || '#9aa3ad'; }
+// palettes, the same lists as ShikaMol's; 'mol' keeps the colours ShikaMol sent
+const PALS = {
+  default: ['#33ff33', '#00ffff', '#ff80ff', '#ffff33', '#ff9999', '#8080ff', '#ff8c26', '#00bfbf', '#fcd1a5', '#cccccc', '#a6e6a6', '#3380cc'],
+  okabe: ['#E69F00', '#56B4E9', '#009E73', '#F0E442', '#0072B2', '#D55E00', '#CC79A7', '#999999'],
+  pastel: ['#8dd3c7', '#bebada', '#fb8072', '#80b1d3', '#fdb462', '#b3de69', '#fccde5', '#d9d9d9', '#bc80bd', '#ccebc5', '#ffed6f', '#ffffb3'],
+  gray: ['#c8c8c8']};
+const protChains = () => [...new Set(D.res.map(r => r.ch))].sort();
+function chainColor(ch) {
+  if (S.colors[ch]) return S.colors[ch];
+  const pl = PALS[S.opt.palP];
+  if (pl) { const i = protChains().indexOf(ch); return pl[(i < 0 ? 0 : i) % pl.length]; }
+  return (D.colors && D.colors[ch]) || '#9aa3ad';
+}
 // a light tint of a colour, opaque, so lines passing under a label do not show through it
 function tint(hex, k) {
   const n = parseInt(hex.slice(1), 16), f = v => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0');
@@ -318,6 +335,9 @@ function draw(noFit) {
   root = el('g', {'font-family': FONT}, svg);
   lineIndex = new Map();
   if (isLig()) drawLig(); else if (isAx()) drawAxis(); else if (isDp()) drawDp(); else drawLadder();
+  // lines that cross the nucleic acid (or the ligand) stay visible when drawn over it; residue names stay on top
+  const gI = root.querySelector('#interactions'), gR = root.querySelector('#residues');
+  if (S.opt.linesTop && gI && gR) root.insertBefore(gI, gR);
   if (!noFit) fit();
 }
 function drawLadder() {
@@ -494,8 +514,10 @@ function sugarCorner(n, end) {
 }
 function strandColor(ch) {
   if (S.colors[ch]) return S.colors[ch];
-  const i = [...G.byCh.keys()].indexOf(ch);
-  return STRAND_DEF[(i < 0 ? 0 : i) % STRAND_DEF.length];
+  const i = [...G.byCh.keys()].indexOf(ch), p = S.opt.palN;
+  if (p === 'mol' && D.colors && D.colors[ch]) return D.colors[ch];
+  const pl = PALS[p] || STRAND_DEF;
+  return pl[(i < 0 ? 0 : i) % pl.length];
 }
 // where a line ends on a nucleotide: the part it touches, or the groove edge of the base
 function dpPoint(n, part, g) {
@@ -567,7 +589,7 @@ function dpExt(r) {
   return vert() || S.opt.rot === 'up' ? {along: Math.max(sym ? 2 * R0 : 0, tw ? f + 1 : 0), across: (sym ? 2 * R0 + 3 : 0) + tw}
     : {along: Math.max(sym ? 2 * R0 : 0, tw), across: (sym ? 2 * R0 + 2 : 0) + (tw ? f : 0)};
 }
-const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + 14;
+const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14);
 // non-overlapping places along a line, each as near its ideal place as the others allow
 function pack1D(items) {
   const n = items.length; if (!n) return;
@@ -650,8 +672,12 @@ function pentaUV(u, v, r, s) {
 }
 function drawDp() {
   DOMS = parseDomains();
-  // numbers inside the sugars need a larger pentagon
-  DP.sr = S.opt.ntNum === 'sugar' ? 11 : 8;
+  // sizes from the sliders (1 = the default); numbers inside the sugars need a larger pentagon. A nucleotide is never
+  // narrower than its base box or sugar, so neighbours do not overlap
+  const z = S.opt.sz || {}, kz = k => z[k] || 1;
+  DP.bu = 9 * kz('B'); DP.bv = 12 * kz('B'); DP.sr = (S.opt.ntNum === 'sugar' ? 11 : 8) * kz('S'); DP.pr = 4 * kz('P'); DP.pd = 2 + DP.pr;
+  DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A');
+  DP.W = Math.max(30 * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
   const R = resByKey(), cs = shownContacts(), nts = D.nts, {bu, bv} = DP;
   autoPlaceDp(cs, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gRes = el('g', {id: 'residues'}, root);
@@ -731,7 +757,7 @@ function drawDp() {
     const [ua, uz] = [G.where[a].c * DP.W, G.where[z].c * DP.W], lo = Math.min(ua, uz) - DP.W * 0.9, hi = Math.max(ua, uz) + DP.W * 0.9;
     const p5 = XY(top ? lo : hi, s * vSug()), p3 = XY(top ? hi : lo, s * vSug());
     const anchor = end => vert() ? 'middle' : end ? 'end' : 'start';
-    const name = chainName(ch), col = strandColor(ch);
+    const name = chainName(ch), col = readable(strandColor(ch));     // pale palettes would vanish on white
     el('text', {x: p5[0], y: p5[1] + 4, 'font-size': 12, 'font-weight': 'bold', 'text-anchor': anchor(top), fill: col}, gDNA, vert() ? `5′` : top ? `${name} 5′` : `5′ ${name}`);
     el('text', {x: p3[0], y: p3[1] + 4, 'font-size': 12, 'font-weight': 'bold', 'text-anchor': anchor(!top), fill: col}, gDNA, '3′');
     if (vert()) el('text', {x: p5[0], y: p5[1] + (top ? -12 : 20), 'font-size': 12, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gDNA, name);
@@ -1605,46 +1631,20 @@ function panel() {
       <div class="rl">${list.map(r => { const ts = per.get(r.key) || new Set(), onlyC = ts.size === 1 && ts.has('cont');
         return `<label title="${esc([...ts].map(t => L(TYPES[t].ja, TYPES[t].en)).join(', '))}"><input type="checkbox" data-res="${esc(r.key)}"${hid.has(r.key) ? '' : ' checked'}>${esc(resText(r))}${onlyC ? '<span class="n">*</span>' : ''}</label>`; }).join('')}</div>`;
   }).join('');
-  const common = `
-  <details open><summary>${L('相互作用の線', 'Interaction lines')}</summary>
-    <table class="ty">${typeRows}</table>
-    <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
-    <div class="r"><label><input type="checkbox" id="oCont"${o.onlyCont ? ' checked' : ''}> ${L(`種類の決まった相互作用のない残基も描く（${D.cut} Å 以内の接触）`, `Also draw residues with only contacts (within ${D.cut} Å)`)}</label></div>
-    <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
-  </details>
-  <details open><summary>${L('残基ラベル', 'Residue labels')}</summary>
-    <div class="r"><span class="l">${L('表記', 'Format')}</span><select id="oFmt"><option value="1"${o.fmt === '1' ? ' selected' : ''}>K70</option><option value="3"${o.fmt === '3' ? ' selected' : ''}>Lys70</option></select>
-      <select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
-    <div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>
-      <select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
-    <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
-    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
-    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
-  </details>
-  <details open><summary>${L('残基', 'Residues')} <span class="small">${D.res.length}</span></summary>
-    <div class="small">${L('チェックを外すと図から外します。* は「その他の接触」だけの残基。', 'Untick to leave out. * marks residues with contacts only.')}</div>
-    ${chHtml}
-  </details>
-  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
-  if (isLig()) {
-    side.innerHTML = `
-  <details open><summary>${L('リガンド', 'Ligand')} ${esc(ligName())}</summary>
-    <div class="small">${D.lig.parts ? D.lig.parts.map(p => `${esc(p.rn)} ${esc(p.ch)}${p.rs}${esc(p.ic || '')}${p.desc ? ' ' + esc(p.desc) : ''}`).join('<br>') : `${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')}`} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
-    ${D.lig.parts ? `<div class="r"><label><input type="checkbox" id="oLigResLab"${o.ligResLab ? ' checked' : ''}> ${L('残基ごとの名前（斜体の小さい文字）', 'A name for each residue (small italics)')}</label></div>` : ''}
-    <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
-    <div class="r"><span class="l">${L('残基の描き方', 'Residues as')}</span><select id="oResDraw"${D.res.some(r => r.atoms) ? '' : ' disabled title="' + L('この解析結果には残基の原子が入っていません。ShikaMol で解析し直してください', 'This analysis has no residue atoms; analyse again in ShikaMol') + '"'}><option value="label"${o.resDraw !== 'struct' ? ' selected' : ''}>${L('名前のラベル', 'Name labels')}</option><option value="struct"${o.resDraw === 'struct' ? ' selected' : ''}>${L('側鎖の構造式', 'Side-chain structures')}</option></select>${o.resDraw === 'struct' ? `<label title="${L('主鎖（N・Cα・C・O）の結合をグレーで描き、側鎖を Chain の色で描きます', 'Main-chain bonds (N, Cα, C, O) in grey, side chains in the chain colour')}"><input type="checkbox" id="oBbGrey"${o.bbGrey ? ' checked' : ''}> ${L('主鎖をグレーに', 'Main chain in grey')}</label>` : ''}</div>
-    <div class="r"><span class="l">${L('結合の太さ', 'Bond width')}</span><select id="oBondW">${[1, 1.25, 1.5, 2, 2.5, 3].map(w => `<option value="${w}"${w === +o.bondW ? ' selected' : ''}>${w}</option>`).join('')}</select><span class="small">${L('リガンドと側鎖。相互作用の線の太さは下の表で', 'ligand and side chains; interaction lines in the table below')}</span></div>
-    <div class="r"><span class="l">${L('原子名', 'Atom names')}</span><select id="oLigNames"><option value="none"${o.ligNames === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option><option value="contact"${o.ligNames === 'contact' ? ' selected' : ''}>${L('相互作用している原子', 'Atoms in contacts')}</option><option value="all"${o.ligNames === 'all' ? ' selected' : ''}>${L('すべて', 'All')}</option></select></div>
-    <div class="r"><label><input type="checkbox" id="oLigC"${o.ligC ? ' checked' : ''}> ${L('炭素も元素記号で', 'Label carbons too')}</label><label><input type="checkbox" id="oLigTag"${o.ligTag ? ' checked' : ''}> ${L('名前に Chain と番号', 'Chain and number in the name')}</label></div>
-    <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
-    <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。「側鎖の構造式」では、アミノ酸の側鎖をリガンドと同じ向きに投影して描き、相互作用している原子から線を引きます（主鎖は相互作用しているときだけ描きます）。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. With "Side-chain structures", amino-acid side chains are projected like the ligand and drawn, with lines from the atoms in contact (the main chain only when it takes part). Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
-  </details>${common}`;
-    return;
-  }
-  side.innerHTML = `
-  <details open><summary>${L('図の型', 'Layout')}</summary>
+  // the panel is split into tabs as in ShikaMol: the figure as a whole, the interaction lines, the protein side and the
+  // nucleic-acid (or ligand) side
+  const sec = (title, body, open = true) => `<details${open ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+  const pal = (id, v, opts) => `<select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+  const PALN = [['okabe', 'Okabe–Ito'], ['default', L('ShikaMol の標準', 'ShikaMol default')], ['pastel', L('パステル', 'Pastel')], ['gray', L('グレー', 'Grey')]];
+  const slider = (k, label, title) => { const v = (o.sz && o.sz[k]) || 1; return `<div class="r" title="${title}"><span class="l">${label}</span><input type="range" data-sz="${k}" min="0.5" max="2" step="0.05" value="${v}" style="flex:1"><span class="small" style="width:38px;text-align:right" data-szv="${k}">${Math.round(v * 100)}%</span></div>`; };
+  const tabs = isLig() ? [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('タンパク質', 'Protein')], ['lig', L('リガンド', 'Ligand')]]
+    : [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('タンパク質', 'Protein')], ['nuc', L('核酸', 'Nucleic acid')]];
+  if (!tabs.some(t => t[0] === ptab)) ptab = 'fig';
+  const pane = (k, html) => `<div class="ptab${k === ptab ? ' on' : ''}" data-pane="${k}">${html}</div>`;
+  const figTab = (isLig() ? '' : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind"><option value="dpV"${o.kind === 'dpV' ? ' selected' : ''}>${L('グラフ型（縦）', 'Graph (vertical)')}</option><option value="dpH"${o.kind === 'dpH' ? ' selected' : ''}>${L('グラフ型（横）', 'Graph (horizontal)')}</option><option value="axis"${o.kind === 'axis' ? ' selected' : ''}>${L('軸方向から（角度）', 'Down the axis (angles)')}</option><option value="ladder"${o.kind === 'ladder' ? ' selected' : ''}>${L('はしご図（リン酸・糖・塩基）', 'Ladder (phosphate, sugar, base)')}</option></select></div>
-    ${isDp() || isAx() ? `<div class="r"><span class="l">${L('残基の色', 'Residue colour')}</span><select id="oResCol"><option value="chain"${o.resCol === 'chain' ? ' selected' : ''}>${L('Chain', 'Chain')}</option><option value="domain"${o.resCol === 'domain' ? ' selected' : ''}>${L('ドメイン（下で指定）', 'Domain (set below)')}</option><option value="ss"${o.resCol === 'ss' ? ' selected' : ''}>${L('二次構造', 'Secondary structure')}</option></select></div>` : ''}
+    ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
+    ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><label><input type="checkbox" id="oSub"${o.subArrows ? ' checked' : ''}> ${L('Chain（ドメイン色分けならドメイン）ごとの向きと角度', 'Direction and angle of each chain (or domain)')}</label></div>
     <div class="r"><span class="l">${L('半径', 'Radius')}</span><select id="oAxR"><option value="part"${o.axR === 'part' ? ' selected' : ''}>${L('触れている部分（主溝・副溝・骨格）', 'Part touched (grooves, backbone)')}</option><option value="dist"${o.axR === 'dist' ? ' selected' : ''}>${L('軸からの距離（Å）', 'Distance from the axis (Å)')}</option></select></div>
     <div class="r"><span class="l">${L('描くもの', 'Plot')}</span><select id="oAxLevel"><option value="both"${o.axLevel === 'both' ? ' selected' : ''}>${L('残基と二次構造要素', 'Residues and elements')}</option><option value="res"${o.axLevel === 'res' ? ' selected' : ''}>${L('残基だけ', 'Residues only')}</option><option value="sse"${o.axLevel === 'sse' ? ' selected' : ''}>${L('二次構造要素だけ（α4 など）', 'Elements only (α4 etc.)')}</option></select></div>
@@ -1655,24 +1655,36 @@ function panel() {
     <div class="r"><span class="l">${L('0° の基準をずらす', 'Shift 0°')}</span><input type="number" id="oAng0" value="${o.ang0 || 0}" step="5" style="width:70px"> °</div>
     <div class="r"><button id="bOrient" title="${L('開いている ShikaMol の 3D 表示を、この図と同じ向き（DNA の軸を手前から奥へ、0° を上）に回します。PNG を書き出して重ねるときに', 'Turns the open ShikaMol 3D view to match this plot (axis pointing away, 0° up), for overlaying')}">${L('ShikaMol の 3D 表示をこの向きに', 'Turn the ShikaMol 3D view to match')}</button></div>
     <div class="small">${L('残基は、DNA に接している原子の平均位置を、DNA のらせん軸のまわりの角度と軸からの距離で置きます。軸はリン酸の位置に円筒を当てはめて求めるので、大きく曲がった DNA には向きません。0° は「+1 にする塩基」の塩基対の副溝側です。点にマウスを重ねると角度・距離・高さが出ます。', 'Residues sit at the angle around the DNA helix axis and the distance from it of the mean of their atoms touching the DNA. The axis is a cylinder fitted to the phosphates, so strongly bent DNA does not suit. 0° is the minor-groove side of the +1 base pair. Hover a dot for angle, distance and height.')}</div>` : ''}
-    ${isDp() ? `
-    <div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>
-    ${o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
-    <div class="r"><label><input type="checkbox" id="oResLab"${o.resLab ? ' checked' : ''}> ${L('残基名', 'Residue names')}</label><label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('二次構造の記号', 'Secondary-structure symbol')}</label></div>
-    <div class="r"><span class="l">${L('塩基の塗り', 'Nucleotide fill')}</span><select id="oNtFill"><option value="strand"${o.ntFill === 'strand' ? ' selected' : ''}>${L('接触した塩基を鎖の色で', 'Contacted ones in strand colour')}</option><option value="part"${o.ntFill === 'part' ? ' selected' : ''}>${L('触れた部分（塩基・糖・リン酸）ごと', 'Each touched part (base, sugar, phosphate)')}</option></select></div>
-    <div class="r"><span class="l">${L('塩基の番号', 'Numbers')}</span><select id="oNtNum"><option value="sugar"${o.ntNum === 'sugar' ? ' selected' : ''}>${L('糖（五角形）の中', 'In the sugar pentagon')}</option><option value="out"${o.ntNum === 'out' ? ' selected' : ''}>${L('リン酸の外側', 'Outside')}</option><option value="in"${o.ntNum === 'in' ? ' selected' : ''}>${L('塩基の箱の中（例：G13）', 'In the base box (e.g. G13)')}</option><option value="none"${o.ntNum === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
-    <div class="r"><label><input type="checkbox" id="oGroove"${o.grooves ? ' checked' : ''}> ${L('主溝側・副溝側の印（主溝 ━ ／副溝 ･･･）', 'Groove marks (major ━ / minor ･･･)')}</label></div>
-    <div class="r"><label><input type="checkbox" id="oBpBars"${o.bpBars ? ' checked' : ''}> ${L('塩基対の水素結合の本数', 'H-bonds in base pairs')}</label></div>
-    <div class="r">${[...G.byCh.keys()].map(ch => `<label title="${L('鎖の色', 'Strand colour')}"><input type="color" data-chc="${esc(ch)}" value="${strandColor(ch)}"> ${esc(ch)}</label>`).join(' ')}</div>
-    <div class="small">${L('塩基の箱・外側の五角形（糖）・さらに外側の ○（リン酸）で描き、骨格は糖–リン酸–糖とジグザグにつなぎます。溝の帯は、残基が主溝側・副溝側の原子に触れると色が付きます。', 'Base box, sugar pentagon outside it and phosphate circles further out; the backbone zigzags sugar – phosphate – sugar. A groove bar is coloured when a residue touches major- or minor-groove atoms.')}</div>
-    <div class="small" title="Luscombe NM, Laskowski RA, Thornton JM (1997) Nucleic Acids Res 25:4940–4945. Sagendorf JM, Berman HM, Rohs R (2017) Nucleic Acids Res 45:W89–W97. Mitra R et al. (2024) Nucleic Acids Res, doi:10.1093/nar/gkae970">${L('どの部分に触れているかを描き分ける考え方は NUCPLOT（Luscombe et al. 1997）と DNAproDB（Sagendorf et al. 2017; Mitra et al. 2024）を参考にしています。', 'Marking which part of a nucleotide is touched follows NUCPLOT (Luscombe et al. 1997) and DNAproDB (Sagendorf et al. 2017; Mitra et al. 2024).')}</div>` : ''}
-  </details>
-  ${isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
+`)) + sec(L('文字・凡例・表示', 'Text, legends, view'), `
+    <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
+    <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
+    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
+    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
+`) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
+  const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
+    <table class="ty">${typeRows}</table>
+    <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
+    <div class="r"><label><input type="checkbox" id="oCont"${o.onlyCont ? ' checked' : ''}> ${L(`種類の決まった相互作用のない残基も描く（${D.cut} Å 以内の接触）`, `Also draw residues with only contacts (within ${D.cut} Å)`)}</label></div>
+    <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>
+    <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
+`);
+  const protTab = sec(L('残基の表示', 'Residues shown as'), `
+    ${isDp() || isAx() ? `<div class="r"><span class="l">${L('残基の色', 'Residue colour')}</span><select id="oResCol"><option value="chain"${o.resCol === 'chain' ? ' selected' : ''}>${L('Chain', 'Chain')}</option><option value="domain"${o.resCol === 'domain' ? ' selected' : ''}>${L('ドメイン（下で指定）', 'Domain (set below)')}</option><option value="ss"${o.resCol === 'ss' ? ' selected' : ''}>${L('二次構造', 'Secondary structure')}</option></select></div>` : ''}
+    <div class="r"><span class="l">${L('Chain の配色', 'Chain palette')}</span>${pal('oPalP', o.palP || 'mol', [['mol', L('ShikaMol の色', 'As in ShikaMol')], ...PALN])}</div>
+    ${isDp() ? `    <div class="r"><label><input type="checkbox" id="oResLab"${o.resLab ? ' checked' : ''}> ${L('残基名', 'Residue names')}</label><label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('二次構造の記号', 'Secondary-structure symbol')}</label></div>
+` : ''}
+    <div class="r"><span class="l">${L('表記', 'Format')}</span><select id="oFmt"><option value="1"${o.fmt === '1' ? ' selected' : ''}>K70</option><option value="3"${o.fmt === '3' ? ' selected' : ''}>Lys70</option></select>
+      <select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
+    <div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>
+    </div>`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
     <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
     <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="background:${x.c};color:${readable(x.c) === x.c ? '#fff' : '#111'};font-weight:bold;padding:0 5px;border-radius:3px">${esc(x.name)}</span>`).join(' ') : L('（未設定）', '(none)'); })()}</div>
-  </details>` : ''}
-  <details open><summary>${L('DNA', 'DNA')}</summary>
+  </details>` : '') + sec(`${L('残基', 'Residues')} <span class="small">${D.res.length}</span>`, `
+    <div class="small">${L('チェックを外すと図から外します。* は「その他の接触」だけの残基。', 'Untick to leave out. * marks residues with contacts only.')}</div>
+    ${chHtml}
+`);
+  const nucTab = isLig() ? '' : sec(L('DNA', 'DNA'), `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
     <div class="r"><span class="l">${L(isDp() && o.kind === 'dpV' ? '左に置く鎖' : '上に置く鎖', o.kind === 'dpV' ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>
     <div class="r"><span class="l">${L('番号', 'Numbering')}</span><select id="oNum"><option value="rel"${o.num === 'rel' ? ' selected' : ''}>${L('中心からの番号（−1, +1）', 'From the centre (−1, +1)')}</option><option value="file"${o.num === 'file' ? ' selected' : ''}>${L('ファイルの残基番号', 'Residue numbers in the file')}</option></select></div>
@@ -1680,8 +1692,36 @@ function panel() {
     <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>
     <div class="r"><label><input type="checkbox" id="oLet"${o.letters ? ' checked' : ''}> ${L('塩基の文字', 'Base letters')}</label></div>
     <div class="small">${L('塩基対の判定：ワトソン・クリック型（相補的な塩基でプリン N1–ピリミジン N3 ≤ 3.9 Å）、フーグスティーン型（プリン N7–ピリミジン N3 ≤ 3.5 Å）、その他（ミスマッチなど。塩基の N/O どうし ≤ 3.4 Å が 2 組以上）の順。対のない塩基は点線の枠で描きます。', 'Base pairs, in this order: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases have a dashed outline.')}</div>
-  </details>
-${common}`;
+`) + (isDp() ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
+    <div class="r"><span class="l">${L('塩基の塗り', 'Nucleotide fill')}</span><select id="oNtFill"><option value="strand"${o.ntFill === 'strand' ? ' selected' : ''}>${L('接触した塩基を鎖の色で', 'Contacted ones in strand colour')}</option><option value="part"${o.ntFill === 'part' ? ' selected' : ''}>${L('触れた部分（塩基・糖・リン酸）ごと', 'Each touched part (base, sugar, phosphate)')}</option></select></div>
+    <div class="r"><span class="l">${L('塩基の番号', 'Numbers')}</span><select id="oNtNum"><option value="sugar"${o.ntNum === 'sugar' ? ' selected' : ''}>${L('糖（五角形）の中', 'In the sugar pentagon')}</option><option value="out"${o.ntNum === 'out' ? ' selected' : ''}>${L('リン酸の外側', 'Outside')}</option><option value="in"${o.ntNum === 'in' ? ' selected' : ''}>${L('塩基の箱の中（例：G13）', 'In the base box (e.g. G13)')}</option><option value="none"${o.ntNum === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
+    <div class="r"><label><input type="checkbox" id="oGroove"${o.grooves ? ' checked' : ''}> ${L('主溝側・副溝側の印（主溝 ━ ／副溝 ･･･）', 'Groove marks (major ━ / minor ･･･)')}</label></div>
+    <div class="r"><label><input type="checkbox" id="oBpBars"${o.bpBars ? ' checked' : ''}> ${L('塩基対の水素結合の本数', 'H-bonds in base pairs')}</label></div>
+    <div class="r"><span class="l">${L('鎖の配色', 'Strand palette')}</span>${pal('oPalN', o.palN || 'std', [['std', L('標準', 'Standard')], ['mol', L('ShikaMol の色', 'As in ShikaMol')], ...PALN])}</div>
+    <div class="r">${[...G.byCh.keys()].map(ch => `<label title="${L('鎖の色', 'Strand colour')}"><input type="color" data-chc="${esc(ch)}" value="${strandColor(ch)}"> ${esc(ch)}</label>`).join(' ')}</div>
+    <div class="small">${L('塩基の箱・外側の五角形（糖）・さらに外側の ○（リン酸）で描き、骨格は糖–リン酸–糖とジグザグにつなぎます。溝の帯は、残基が主溝側・副溝側の原子に触れると色が付きます。', 'Base box, sugar pentagon outside it and phosphate circles further out; the backbone zigzags sugar – phosphate – sugar. A groove bar is coloured when a residue touches major- or minor-groove atoms.')}</div>
+    <div class="small" title="Luscombe NM, Laskowski RA, Thornton JM (1997) Nucleic Acids Res 25:4940–4945. Sagendorf JM, Berman HM, Rohs R (2017) Nucleic Acids Res 45:W89–W97. Mitra R et al. (2024) Nucleic Acids Res, doi:10.1093/nar/gkae970">${L('どの部分に触れているかを描き分ける考え方は NUCPLOT（Luscombe et al. 1997）と DNAproDB（Sagendorf et al. 2017; Mitra et al. 2024）を参考にしています。', 'Marking which part of a nucleotide is touched follows NUCPLOT (Luscombe et al. 1997) and DNAproDB (Sagendorf et al. 2017; Mitra et al. 2024).')}</div>
+`) + sec(L('大きさと間隔', 'Sizes and spacing'), `
+    ${slider('P', L('リン酸', 'Phosphate'), L('リン酸の ○ の大きさ', 'Size of the phosphate circles'))}
+    ${slider('S', L('糖', 'Sugar'), L('糖の五角形の大きさ', 'Size of the sugar pentagons'))}
+    ${slider('B', L('塩基', 'Base'), L('塩基の箱の大きさ', 'Size of the base boxes'))}
+    ${slider('W', L('1 塩基の幅', 'Per nucleotide'), L('らせんに沿った 1 塩基あたりの間隔（箱が重ならない幅より狭くはなりません）', 'Spacing along the helix per nucleotide (never so narrow that boxes overlap)'))}
+    ${slider('A', L('全体の幅', 'Overall width'), L('塩基対の長さと、鎖から残基の列までの距離', 'Length of the base pairs and distance from the strands to the residue columns'))}
+    <div class="r"><button id="bSzReset">${L('標準の大きさに戻す', 'Default sizes')}</button></div>
+    <div class="small">${L('100% が標準です。グラフ型の図に効きます。', '100% is the default; applies to the graph view.')}</div>`) : '');
+  const tabBar = `<div id="ptabs">${tabs.map(([k, n]) => `<button data-ptab="${k}"${k === ptab ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
+  side.innerHTML = tabBar + pane('fig', figTab) + pane('ix', ixTab) + pane('prot', protTab) + (isLig() ? pane('lig', `
+  <details open><summary>${L('リガンド', 'Ligand')} ${esc(ligName())}</summary>
+    <div class="small">${D.lig.parts ? D.lig.parts.map(p => `${esc(p.rn)} ${esc(p.ch)}${p.rs}${esc(p.ic || '')}${p.desc ? ' ' + esc(p.desc) : ''}`).join('<br>') : `${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')}`} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
+    ${D.lig.parts ? `<div class="r"><label><input type="checkbox" id="oLigResLab"${o.ligResLab ? ' checked' : ''}> ${L('残基ごとの名前（斜体の小さい文字）', 'A name for each residue (small italics)')}</label></div>` : ''}
+    <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
+    <div class="r"><span class="l">${L('残基の描き方', 'Residues as')}</span><select id="oResDraw"${D.res.some(r => r.atoms) ? '' : ' disabled title="' + L('この解析結果には残基の原子が入っていません。ShikaMol で解析し直してください', 'This analysis has no residue atoms; analyse again in ShikaMol') + '"'}><option value="label"${o.resDraw !== 'struct' ? ' selected' : ''}>${L('名前のラベル', 'Name labels')}</option><option value="struct"${o.resDraw === 'struct' ? ' selected' : ''}>${L('側鎖の構造式', 'Side-chain structures')}</option></select>${o.resDraw === 'struct' ? `<label title="${L('主鎖（N・Cα・C・O）の結合をグレーで描き、側鎖を Chain の色で描きます', 'Main-chain bonds (N, Cα, C, O) in grey, side chains in the chain colour')}"><input type="checkbox" id="oBbGrey"${o.bbGrey ? ' checked' : ''}> ${L('主鎖をグレーに', 'Main chain in grey')}</label>` : ''}</div>
+    <div class="r"><span class="l">${L('結合の太さ', 'Bond width')}</span><select id="oBondW">${[1, 1.25, 1.5, 2, 2.5, 3].map(w => `<option value="${w}"${w === +o.bondW ? ' selected' : ''}>${w}</option>`).join('')}</select><span class="small">${L('リガンドと側鎖。相互作用の線の太さは下の表で', 'ligand and side chains; interaction lines in the table below')}</span></div>
+    <div class="r"><span class="l">${L('原子名', 'Atom names')}</span><select id="oLigNames"><option value="none"${o.ligNames === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option><option value="contact"${o.ligNames === 'contact' ? ' selected' : ''}>${L('相互作用している原子', 'Atoms in contacts')}</option><option value="all"${o.ligNames === 'all' ? ' selected' : ''}>${L('すべて', 'All')}</option></select></div>
+    <div class="r"><label><input type="checkbox" id="oLigC"${o.ligC ? ' checked' : ''}> ${L('炭素も元素記号で', 'Label carbons too')}</label><label><input type="checkbox" id="oLigTag"${o.ligTag ? ' checked' : ''}> ${L('名前に Chain と番号', 'Chain and number in the name')}</label></div>
+    <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
+    <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。「側鎖の構造式」では、アミノ酸の側鎖をリガンドと同じ向きに投影して描き、相互作用している原子から線を引きます（主鎖は相互作用しているときだけ描きます）。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. With "Side-chain structures", amino-acid side chains are projected like the ligand and drawn, with lines from the atoms in contact (the main chain only when it takes part). Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
+  </details>`) : pane('nuc', nucTab));
 }
 // drawn side chains are kept between frames while an atom is dragged, and made again on every other change
 const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
@@ -1732,11 +1772,32 @@ $('#side').addEventListener('change', e => {
     case 'oResDraw': o.resDraw = t.value; G.frag = {}; relayout(); panel(); return redraw();
     case 'oBbGrey': o.bbGrey = t.checked; return redraw();
     case 'oBondW': o.bondW = +t.value; return redraw();
+    case 'oLinesTop': o.linesTop = t.checked; return redraw();
+    // a palette replaces the colours picked one by one for those chains
+    case 'oPalP': o.palP = t.value; protChains().forEach(ch => delete S.colors[ch]); panel(); return redraw();
+    case 'oPalN': o.palN = t.value; [...G.byCh.keys()].forEach(ch => delete S.colors[ch]); panel(); return redraw();
     case 'oLigC': o.ligC = t.checked; return redraw();
     case 'oLigTag': o.ligTag = t.checked; return redraw();
     case 'oLigResLab': o.ligResLab = t.checked; return redraw();
   }
 });
+// the panel's tabs; the one open is remembered in this browser
+let ptab = (() => { try { return localStorage.getItem('shikaplot_tab') || 'fig'; } catch (e) { return 'fig'; } })();
+$('#side').addEventListener('click', e => {
+  const b = e.target.closest('[data-ptab]'); if (!b) return;
+  ptab = b.dataset.ptab; try { localStorage.setItem('shikaplot_tab', ptab); } catch (er) {}
+  document.querySelectorAll('#ptabs button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('#side .ptab').forEach(x => x.classList.toggle('on', x.dataset.pane === ptab));
+});
+// size sliders redraw as they move; the layout of names not dragged by hand is made again
+$('#side').addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.sz; if (!k) return;
+  (S.opt.sz ||= {})[k] = +e.target.value;
+  const v = document.querySelector(`[data-szv="${k}"]`); if (v) v.textContent = Math.round(+e.target.value * 100) + '%';
+  relayout(); draw();
+});
+$('#side').addEventListener('change', e => { if (e.target.dataset && e.target.dataset.sz) saveLayout(); });
+$('#side').addEventListener('click', e => { if (e.target.id === 'bSzReset') { S.opt.sz = {}; relayout(); panel(); redraw(); } });
 $('#side').addEventListener('click', e => {
   const lt = e.target.dataset && e.target.dataset.lt;
   if (lt && isLig()) {
@@ -1800,13 +1861,16 @@ $('#bPng').onclick = () => {
 };
 $('#bSave').onclick = () => { if (!D) return; download(new Blob([JSON.stringify({shikamolDnaMap: 1, data: D, layout: S})], {type: 'application/json'}), stem() + '.json'); };
 $('#bOpen').onclick = () => $('#file').click();
-$('#file').onchange = async e => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+// a session file dropped anywhere on the page opens like "Open session"
+addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (!f) return; e.preventDefault(); openFile(f); });
+$('#file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+async function openFile(f) {
   try {
     const j = JSON.parse(await f.text());
     if (j.shikamolDnaMap) start(j.data, j.layout); else if ((j.nts || j.atoms) && j.contacts) start(j, null); else throw new Error('format');
   } catch (err) { msg(L('このファイルは読めませんでした', 'Could not read this file')); }
-};
+}
 $('#bReset').onclick = () => { if (!D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('配置を自動に戻しました', 'Layout reset')); };
 
 function start(data, layout) {
