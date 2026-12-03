@@ -16,7 +16,8 @@
 [hidden] { display: none !important; }
 body { margin: 0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
 header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
-header h1 { font-size: 15px; margin: 0 8px 0 0; }
+header h1 { font-size: 15px; margin: 0 8px 0 0; display: flex; align-items: center; gap: 8px; }
+header h1 img { width: 26px; height: 26px; border-radius: 6px; box-shadow: 0 0 0 1px #ffffff22; }
 header .name { color: var(--sub); margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 button, select, input { font: inherit; }
 button { padding: 4px 10px; border: 1px solid var(--line); background: #262b34; color: var(--text); border-radius: 6px; cursor: pointer; }
@@ -73,7 +74,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 </head>
 <body>
 <header>
-  <h1>ShikaPlot</h1>
+  <h1 title="ShikaPlot"><img id="logo" alt="">ShikaPlot</h1>
   <span class="name" id="name"></span>
   <button id="bSrc" data-t="構造から作る…|From a structure…" data-tt="PDB ID か構造ファイル（.pdb / .cif）から図を作ります（解析は ShikaMol が画面に出さずに行います）|Makes a figure from a PDB ID or a structure file (.pdb / .cif); ShikaMol does the analysis without showing up">構造から作る…</button>
   <button id="bReset" data-t="自動調整|Auto-arrange" data-tt="手で動かした残基はそのままに、ほかの残基を今の表示に合わせて並べ直します（隠した残基のすき間も詰めます）|Re-arranges the residues you have not moved for what is shown now (closing the gaps of hidden ones); residues you moved stay">自動調整</button>
@@ -118,6 +119,8 @@ const L = (ja, en) => EN ? en : ja;
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const NS = 'http://www.w3.org/2000/svg';
 const MAP_KEY = 'shikamol_dnamap';
+// the header shows the page icon, taken from the favicon so the picture lives in one place
+$('#logo').src = document.querySelector('link[rel=icon]').href;
 function langStatic() {
   document.documentElement.lang = EN ? 'en' : 'ja';
   $('#lang').value = EN ? 'en' : 'ja';
@@ -1714,6 +1717,36 @@ function dragGroup(k) {
   return [...document.querySelectorAll('#map [data-drag]')].map(x => x.dataset.drag)
     .filter(q => { const o = R.get(q); return o && o.ch === r.ch && S.pos[q] && sideOf(S.pos[q]) === sd; });
 }
+/* what a drag would move is marked while the pointer is over it: a yellow box with a dashed edge behind each item,
+   and with Shift (or "move by chain") every member of the group. The boxes sit inside the dragged groups, so they
+   travel with them, and they are taken out of exported SVG and PNG files. */
+let hov = null, shiftDown = false;
+const groupDrag = k => (shiftDown || S.opt.dragChain) && !k.startsWith('a:') && !k.startsWith('__');
+function hlClear() { document.querySelectorAll('#map .hl').forEach(x => x.remove()); }
+function hlShow() {
+  hlClear();
+  if (!hov || !D) return;
+  const keys = groupDrag(hov) ? dragGroup(hov) : [hov];
+  for (const q of keys) {
+    const g = document.querySelector(`#map [data-drag="${CSS.escape(q)}"]`); if (!g) continue;
+    const b = g.getBBox(), pad = 2.5, main = q === hov;
+    const r = document.createElementNS(NS, 'rect');
+    Object.entries({class: 'hl', x: b.x - pad, y: b.y - pad, width: b.width + 2 * pad, height: b.height + 2 * pad, rx: 3,
+      fill: '#ffe45c', 'fill-opacity': main ? 0.55 : 0.35, stroke: '#d49b00', 'stroke-width': main ? 1.3 : 1, 'stroke-dasharray': '3 2',
+      'pointer-events': 'none'}).forEach(([k, v]) => r.setAttribute(k, v));
+    g.insertBefore(r, g.firstChild);
+  }
+}
+function hlAt(target) {
+  const g = target && target.closest && target.closest('#map [data-drag]'), k = g ? g.dataset.drag : null;
+  if (k === hov && !(k && hlAt.grp !== groupDrag(k))) return;
+  hov = k; hlAt.grp = k ? groupDrag(k) : false; hlShow();
+}
+$('#map').addEventListener('pointermove', e => { shiftDown = e.shiftKey; if (!drag) hlAt(e.target); });
+$('#map').addEventListener('pointerleave', () => { if (!drag) { hov = null; hlClear(); } });
+// pressing or releasing Shift over a residue switches between the one name and its whole group
+addEventListener('keydown', e => { if (e.key === 'Shift' && !shiftDown) { shiftDown = true; if (hov && !drag) { hlAt.grp = null; hlShow(); } } });
+addEventListener('keyup', e => { if (e.key === 'Shift') { shiftDown = false; if (hov && !drag) hlShow(); } });
 $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
@@ -1725,7 +1758,7 @@ $('#map').addEventListener('pointermove', e => {
   if (!drag) return;
   const p = toSvg(e), dx = p.x - drag.p0[0], dy = p.y - drag.p0[1], np = [drag.start[0] + dx, drag.start[1] + dy];
   S.pos[drag.k] = np;
-  if (drag.k.startsWith('a:')) { if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } }); return; }
+  if (drag.k.startsWith('a:')) { if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); hlShow(); } }); return; }
   for (const q of drag.keys) {
     const st = drag.starts[q], qp = [st[0] + dx, st[1] + dy]; S.pos[q] = qp;
     const gq = q === drag.k ? drag.g : document.querySelector(`#map [data-drag="${CSS.escape(q)}"]`);
@@ -1742,6 +1775,7 @@ const endDrag = () => {
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); draw();
+  hlShow();      // the drawing was made anew: mark the item under the pointer again
 };
 $('#map').addEventListener('pointerup', endDrag);
 $('#map').addEventListener('pointercancel', endDrag);
@@ -2091,7 +2125,7 @@ const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function svgText() {
   const svg = $('#map').cloneNode(true);
-  svg.querySelectorAll('title').forEach(t => t.remove());
+  svg.querySelectorAll('title, .hl').forEach(t => t.remove());
   svg.querySelectorAll('[data-drag]').forEach(g => g.removeAttribute('data-drag'));
   svg.querySelectorAll('rect[fill="transparent"]').forEach(r => r.remove());
   const vb = svg.getAttribute('viewBox').split(' ').map(Number);
