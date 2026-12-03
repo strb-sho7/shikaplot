@@ -51,6 +51,11 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   `lig.parts` lists them ({rn, ch, rs, ic, tag, c = which part}), each atom carries `r` (its residue tag) and `c`, and
   `inner` holds the interactions between the parts (`la`, `lb`). Atom keys are then `a:<tag>:<name>`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
   (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>` (parts joined by `+`).
+- Protein–protein data (`kind: 'pp'`), sent from a row of ShikaMol's interface table (`ppMapData`): `pp` ({chA, chB, sym,
+  sym2}: the two sides as ShikaMol names them, `*` for "everything else", the symmetry note and whether it is a 2-fold
+  interface), `res` with `side` (0/1), `ss`/`sse`, `bsa`, `sasa`, and `contacts` with `a`, `b` (residue keys of the two
+  sides) instead of `r`/`n`, plus `aa`/`ba` (atom names), `w` and `twin` (the turned-round copy of a 2-fold pair). Its
+  layout is kept under `shikamol_dnamap_layout:<name>|pp|<chA>|<chB>`.
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.
@@ -74,6 +79,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
   `ringsOfGraph`, `relax2D`, `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
   (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
+- Protein–protein view (`S.opt.kind = 'pp'`, `isPP()`): `ppShown` (filters; with `ppFold` keeps one copy of each
+  2-fold pair, lower-numbered residue on the left), `ppColumns` (blocks per chain and element; `ppOrder: 'cross'` orders the
+  partner's blocks by the mean row of their partners), `autoPlacePP`, `drawPP` (lines cut at both labels, element bars
+  from the current label positions, headings `__pp0`/`__pp1`, symmetry note `__ppSym`). `cRes(c)` gives a contact's residue
+  keys in every view.
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
   (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
   `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
