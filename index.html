@@ -1146,8 +1146,10 @@ function drawAxis() {
   G.axis = H;
   // display: 0° up or right; clockwise as seen from the 5′ end of the top strand, or counterclockwise (seen from the
   // other end). sa() turns an angle around the axis into a screen angle, clockwise from up.
-  // spin turns the whole figure (ticks included) without changing any angle value
-  const z0 = (o.axZero === 'right' ? 90 : 0) + (o.axSpin || 0), sg = o.axDir === 'ccw' ? -1 : 1;
+  // the spin slider turns the residues only: the rings and the ticks stay, with 0° where it was. Angles are then read
+  // from the ticks (shown()), so the reference direction moves by the spin (axOff() says by how much)
+  const zB = o.axZero === 'right' ? 90 : 0, z0 = zB + (o.axSpin || 0), sg = o.axDir === 'ccw' ? -1 : 1;
+  const shown = th => ((Math.round(th + sg * (o.axSpin || 0)) % 360) + 360) % 360;
   const sa = th => z0 + sg * th, P = (rad, s) => [rad * Math.sin(s * Math.PI / 180), -rad * Math.cos(s * Math.PI / 180)];
   const zA = (o.sz && o.sz.A) || 1, byPart = o.axR !== 'dist', k = 7 * zA, core = byPart ? 50 * zA : H.rP * k, band = 84 * zA;     // the overall width slider scales the plot
   const ring = {M: core + band * 0.5, m: core + band * 1.5, bb: core + band * 2.5};
@@ -1187,9 +1189,9 @@ function drawAxis() {
     });
   }
   for (let s = 0; s < 360; s += 30) {
-    const q = P(rMaxPx, s + (o.axSpin || 0) % 30), v = Math.round((((s + (o.axSpin || 0) % 30 - z0) * sg) % 360 + 360) % 360);
+    const q = P(rMaxPx, s), v = Math.round((((s - zB) * sg) % 360 + 360) % 360);
     el('line', {x1: 0, y1: 0, x2: q[0].toFixed(1), y2: q[1].toFixed(1), stroke: '#c4c8ce', 'stroke-width': 0.6, 'stroke-dasharray': '1.5 3'}, gGrid);
-    const t = P(rMaxPx + 16, s + (o.axSpin || 0) % 30); el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'middle', fill: '#374151'}, gGrid, `${v}°`);
+    const t = P(rMaxPx + 16, s); el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'middle', fill: '#374151'}, gGrid, `${v}°`);
   }
   el('circle', {cx: 0, cy: 0, r: rMaxPx, fill: 'none', stroke: '#4b5563', 'stroke-width': 1}, gGrid);
   gGrid.parentNode.insertBefore(gDNA, gGrid);
@@ -1206,7 +1208,7 @@ function drawAxis() {
       const a = P(core, sa(g.th)), z = P(rMaxPx - 4, sa(g.th)), col = readable(g.col);
       el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: col, 'stroke-width': 7, opacity: 0.18, 'stroke-linecap': 'round'}, gSub);
       const t = P(rMaxPx + 36, sa(g.th));
-      el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${Math.round(g.th)}°`);
+      el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${shown(g.th)}°`);
     }
   }
   // points: elements larger; points that crowd on the same ring and angle move apart across the ring
@@ -1257,7 +1259,7 @@ function drawAxis() {
   for (const x of pts) {
     const col = x.col, g0 = el('g', {transform: `translate(${x.q[0].toFixed(1)},${x.q[1].toFixed(1)})`}, gRes);
     symbol(g0, x.ss || 'X', SZ(x), o.resCol === 'ss' || !col ? SSC[x.ss || 'X'].c : col);
-    el('title', {}, g0, `${x.label}${x.sub ? ' (' + x.sub + ')' : ''}  ${Math.round(x.th)}°, ${x.r.toFixed(1)} Å ${L('（軸から）', 'from the axis')}, z ${x.z.toFixed(1)} Å · ${L(...{M: ['主溝', 'major groove'], m: ['副溝', 'minor groove'], bb: ['骨格', 'backbone']}[x.part])}`);
+    el('title', {}, g0, `${x.label}${x.sub ? ' (' + x.sub + ')' : ''}  ${shown(x.th)}°, ${x.r.toFixed(1)} Å ${L('（軸から）', 'from the axis')}, z ${x.z.toFixed(1)} Å · ${L(...{M: ['主溝', 'major groove'], m: ['副溝', 'minor groove'], bb: ['骨格', 'backbone']}[x.part])}`);
     // the name: beside the point, away from the centre (dragging it keeps a thin leader to the point)
     const [lx, ly] = S.pos[x.key];
     const ln = el('line', {stroke: '#9aa0a6', 'stroke-width': 0.7}, gLead);
@@ -1282,16 +1284,22 @@ function drawAxis() {
   if (!S.pos.__axnote) S.pos.__axnote = [-rMaxPx - 20, rMaxPx + 70];
   const gn = el('g', {id: 'legend-axis', transform: `translate(${S.pos.__axnote})`, 'data-drag': '__axnote'}, root);
   const from5 = sg > 0;
-  const lines = en ? [`Viewed down the DNA axis from the ${from5 ? '5′' : '3′'} end of strand ${topCh}; angles ${from5 ? 'clockwise' : 'counterclockwise'} from ${o.axZero === 'right' ? 'the right' : 'the top'}${o.axSpin ? ` (figure turned ${o.axSpin}°)` : ''}`,
-    `0°: minor-groove side of base pair ${refN}${o.ang0 ? ` + ${o.ang0}°` : ''}`,
+  const lines = en ? [`Viewed down the DNA axis from the ${from5 ? '5′' : '3′'} end of strand ${topCh}; angles ${from5 ? 'clockwise' : 'counterclockwise'} from ${o.axZero === 'right' ? 'the right' : 'the top'}`,
+    `0°: minor-groove side of base pair ${refN}${axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : ''}`,
     byPart ? 'Rings: what each residue or element mostly touches (typed interactions count double)' : `Radius: distance from the axis (phosphates at ${H.rP.toFixed(1)} Å)`]
-    : [`DNA の軸を ${topCh} 鎖の ${from5 ? '5′' : '3′'} 側から見た図。角度は${o.axZero === 'right' ? '右' : '上'}${o.axSpin ? `（図を ${o.axSpin}° 回転）` : ''}から${from5 ? '時計回り' : '反時計回り'}`,
-    `0°：塩基対 ${refN} の副溝側${o.ang0 ? `＋${o.ang0}°` : ''}`,
+    : [`DNA の軸を ${topCh} 鎖の ${from5 ? '5′' : '3′'} 側から見た図。角度は${o.axZero === 'right' ? '右' : '上'}から${from5 ? '時計回り' : '反時計回り'}`,
+    `0°：塩基対 ${refN} の副溝側${axOff() ? `${axOff() > 0 ? '＋' : '−'}${Math.abs(axOff())}°` : ''}`,
     byPart ? '円環：各残基・要素が主に触れている部分（種類のある相互作用は 2 倍に数える）' : `半径：軸からの距離（リン酸は ${H.rP.toFixed(1)} Å）`];
   lines.forEach((t, i) => el('text', {x: 0, y: i * 15, 'font-size': 11, fill: '#374151'}, gn, t));
   const nb = gn.getBBox(); el('rect', {x: nb.x - 4, y: nb.y - 4, width: nb.width + 8, height: nb.height + 8, fill: 'transparent'}, gn).parentNode.insertBefore(gn.lastChild, gn.firstChild);
   if (o.legend) axLegend(R, pts, [rMaxPx + 70, -rMaxPx]);
   G.axView = {z0, sg};
+}
+// where 0° on the ticks points, from the minor-groove side of the +1 base pair: the old "shift 0°" setting plus the
+// residues turned by the slider (−180…180)
+function axOff() {
+  const o = S.opt, sg = o.axDir === 'ccw' ? -1 : 1, v = Math.round((o.ang0 || 0) - sg * (o.axSpin || 0));
+  return ((v % 360) + 540) % 360 - 180;
 }
 // the key: shapes (helix, strand, loop) and colours (chains, domains)
 function axLegend(R, pts, at) {
@@ -2050,11 +2058,11 @@ function panel() {
     <div class="r"><span class="l">${L('描くもの', 'Plot')}</span><select id="oAxLevel"><option value="both"${o.axLevel === 'both' ? ' selected' : ''}>${L('残基と二次構造要素', 'Residues and elements')}</option><option value="res"${o.axLevel === 'res' ? ' selected' : ''}>${L('残基だけ', 'Residues only')}</option><option value="sse"${o.axLevel === 'sse' ? ' selected' : ''}>${L('二次構造要素だけ（α4 など）', 'Elements only (α4 etc.)')}</option></select></div>
     <div class="r"><span class="l">${L('角度', 'Angles')}</span><select id="oAxZero"><option value="up"${o.axZero === 'up' ? ' selected' : ''}>${L('0° を上', '0° at the top')}</option><option value="right"${o.axZero === 'right' ? ' selected' : ''}>${L('0° を右', '0° at the right')}</option></select><select id="oAxDir"><option value="cw"${o.axDir === 'cw' ? ' selected' : ''}>${L('時計回り（5′ 側から見る）', 'Clockwise (from the 5′ end)')}</option><option value="ccw"${o.axDir === 'ccw' ? ' selected' : ''}>${L('反時計回り（3′ 側から見る）', 'Counterclockwise (from the 3′ end)')}</option></select></div>
     <div class="r"><span class="l">${L('名前', 'Names')}</span><select id="oAxLab"><option value="near"${o.axLab === 'near' ? ' selected' : ''}>${L('記号のすぐ横', 'Beside the symbol')}</option><option value="ring"${o.axLab === 'ring' ? ' selected' : ''}>${L('外側の円に並べる', 'On an outer ring')}</option></select></div>
-    <div class="r"><span class="l">${L('図を回す', 'Turn the figure')}</span><input type="range" id="oSpin" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="flex:1"><input type="number" id="oSpinN" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="width:60px"> °</div>
+    <div class="r"><span class="l" title="${L('円と目盛り（0° の位置）はそのままで、残基と名前だけを回します。目盛りで読む角度は回した分だけ変わり、図の注記に「0°＝副溝側 ± 何°」と書きます', 'Turns the residues and names only; the rings and ticks (0°) stay. Angles read on the ticks change by the turn, and the note says where 0° now points')}">${L('残基を回す', 'Turn residues')}</span><input type="range" id="oSpin" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="flex:1"><input type="number" id="oSpinN" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="width:60px"> °</div>
     <div class="r"><label title="${L('図を回すと、開いている ShikaMol の 3D 表示も同じだけ回します', 'Turning the figure turns the open ShikaMol 3D view too')}"><input type="checkbox" id="oSpin3d"${o.spin3d ? ' checked' : ''}> ${L('ShikaMol の 3D 表示も一緒に回す', 'Turn the ShikaMol 3D view along')}</label></div>
-    <div class="r"><span class="l">${L('0° の基準をずらす', 'Shift 0°')}</span><input type="number" id="oAng0" value="${o.ang0 || 0}" step="5" style="width:70px"> °</div>
+${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をずらす」${o.ang0}° も入っています`, `The earlier "Shift 0°" of ${o.ang0}° is included`)} <button id="bAng0">${L('0 に戻す', 'Reset')}</button></div>` : ''}
     <div class="r"><button id="bOrient" title="${L('開いている ShikaMol の 3D 表示を、この図と同じ向き（DNA の軸を手前から奥へ、0° を上）に回します。PNG を書き出して重ねるときに', 'Turns the open ShikaMol 3D view to match this plot (axis pointing away, 0° up), for overlaying')}">${L('ShikaMol の 3D 表示をこの向きに', 'Turn the ShikaMol 3D view to match')}</button></div>
-    <div class="small">${L('残基は、DNA に接している原子の平均位置を、DNA のらせん軸のまわりの角度と軸からの距離で置きます。軸はリン酸の位置に円筒を当てはめて求めるので、大きく曲がった DNA には向きません。0° は「+1 にする塩基」の塩基対の副溝側です。点にマウスを重ねると角度・距離・高さが出ます。', 'Residues sit at the angle around the DNA helix axis and the distance from it of the mean of their atoms touching the DNA. The axis is a cylinder fitted to the phosphates, so strongly bent DNA does not suit. 0° is the minor-groove side of the +1 base pair. Hover a dot for angle, distance and height.')}</div>` : ''}
+    <div class="small">${L('残基は、DNA に接している原子の平均位置を、DNA のらせん軸のまわりの角度と軸からの距離で置きます。軸はリン酸の位置に円筒を当てはめて求めるので、大きく曲がった DNA には向きません。0° は「+1 にする塩基」の塩基対の副溝側です（「残基を回す」で回すと、円と目盛りはそのままで残基だけが回り、0° の向きはその分ずれます。ずれは図の注記に書きます）。点にマウスを重ねると角度・距離・高さが出ます。', 'Residues sit at the angle around the DNA helix axis and the distance from it of the mean of their atoms touching the DNA. The axis is a cylinder fitted to the phosphates, so strongly bent DNA does not suit. 0° is the minor-groove side of the +1 base pair ("Turn residues" turns the residues only; the rings and ticks stay, and the note gives the new 0°). Hover a dot for angle, distance and height.')}</div>` : ''}
 `)) + sec(L('文字・凡例・表示', 'Text, legends, view'), `
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
@@ -2257,6 +2265,7 @@ function sendView(quiet) {
   try { localStorage.setItem(MAP_KEY + '_view', JSON.stringify({center: H.o, dir, up, t: Date.now()})); if (!quiet) msg(L('ShikaMol の表示を回しました（ShikaMol のタブで確認してください）', 'Sent to ShikaMol (see its tab)')); } catch (err) {}
 }
 $('#side').addEventListener('click', e => { if (e.target.id === 'bOrient') sendView(); });
+$('#side').addEventListener('click', e => { if (e.target.id === 'bAng0' && D) { S.opt.ang0 = 0; relayout(); panel(); redraw(); } });
 // the column gap moves the partner column as the slider moves (names dragged by hand stay)
 $('#side').addEventListener('input', e => { if (e.target.id === 'oPpGap') { S.opt.ppGap = +e.target.value; relayout(); draw(); } });
 $('#side').addEventListener('input', e => { if (e.target.id === 'oZoom') { S.opt.zoom = +e.target.value; fit(); saveLayout(); } });
@@ -2441,7 +2450,7 @@ function draftText(en) {
   const k = infoCounts(), a = D.ana, o = S.opt, types = TORDER.filter(t => k.lines[t]), Lx = (ja, e) => en ? e : ja;
   const struct = /^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? `PDB ${D.name.toUpperCase()}` : D.name, prot = proteinOf(k.cs, en), part = partnerOf(en);
   const view = isLig() ? '' : isPP() ? '' : isAx()
-    ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いています（0° は +1 の塩基対の副溝側）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1).')
+    ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いています（0° は +1 の塩基対の副溝側' + (axOff() ? `から ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '') + '）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1' + (axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : '') + ').')
     : '';
   const lineList = types.map(t => en ? `${TYPE_EN[t]} (${colourName(o.types[t].c, true)} ${DASH_EN[o.types[t].dash] || o.types[t].dash})` : `${tjaTxt(t)}（${colourName(o.types[t].c, false)}の${(DASH_N[o.types[t].dash] || [o.types[t].dash])[0]}）`);
   const what = isPP() ? Lx(`${prot} と ${part} の界面`, `the interface between ${prot} and ${part}`)
