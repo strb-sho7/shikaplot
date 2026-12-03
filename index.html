@@ -1152,6 +1152,8 @@ function drawAxis() {
   // from the ticks (shown()), so the reference direction moves by the spin (axOff() says by how much)
   const zB = o.axZero === 'right' ? 90 : 0, z0 = zB + (o.axSpin || 0), sg = o.axDir === 'ccw' ? -1 : 1;
   const shown = th => ((Math.round(th + sg * (o.axSpin || 0)) % 360) + 360) % 360;
+  // angles as written: 0–360°, or −180° to 180° (right of 0° positive) when the owner prefers signed angles
+  const fa = v => { v = ((Math.round(v) % 360) + 360) % 360; return o.axFmt === 'pm' && v > 180 ? '−' + (360 - v) : String(v); };
   const sa = th => z0 + sg * th, P = (rad, s) => [rad * Math.sin(s * Math.PI / 180), -rad * Math.cos(s * Math.PI / 180)];
   const zA = (o.sz && o.sz.A) || 1, byPart = o.axR !== 'dist', k = 7 * zA, core = byPart ? 50 * zA : H.rP * k, band = 84 * zA;     // the overall width slider scales the plot
   const ring = {M: core + band * 0.5, m: core + band * 1.5, bb: core + band * 2.5};
@@ -1193,7 +1195,7 @@ function drawAxis() {
   for (let s = 0; s < 360; s += 30) {
     const q = P(rMaxPx, s), v = Math.round((((s - zB) * sg) % 360 + 360) % 360);
     el('line', {x1: 0, y1: 0, x2: q[0].toFixed(1), y2: q[1].toFixed(1), stroke: '#c4c8ce', 'stroke-width': 0.6, 'stroke-dasharray': '1.5 3'}, gGrid);
-    const t = P(rMaxPx + 16, s); el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'middle', fill: '#374151'}, gGrid, `${v}°`);
+    const t = P(rMaxPx + 16, s); el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': 11, 'text-anchor': 'middle', fill: '#374151'}, gGrid, `${fa(v)}°`);
   }
   el('circle', {cx: 0, cy: 0, r: rMaxPx, fill: 'none', stroke: '#4b5563', 'stroke-width': 1}, gGrid);
   gGrid.parentNode.insertBefore(gDNA, gGrid);
@@ -1218,12 +1220,12 @@ function drawAxis() {
         const q = (rad, sv) => P(rad, sv).map(v => v.toFixed(1)).join(','), lg = sp > 180 ? 1 : 0, r0 = core, r1 = rMaxPx - 4;
         el('path', {d: `M${q(r0, s0)} L${q(r1, s0)} A${r1},${r1} 0 ${lg} 1 ${q(r1, s1)} L${q(r0, s1)} A${r0},${r0} 0 ${lg} 0 ${q(r0, s0)} Z`, fill: col, opacity: 0.12, stroke: col, 'stroke-opacity': 0.5, 'stroke-width': 0.8}, gSub);
         g.lo = shown(st); g.hi = shown(st + span);
-        subLabs.push({key: '__sub:' + g.key, s: (s0 + s1) / 2, col, text: `${g.name} ${g.lo}–${g.hi}°`});
+        subLabs.push({key: '__sub:' + g.key, s: (s0 + s1) / 2, col, text: o.axFmt === 'pm' ? `${g.name} ${fa(g.lo)}° – ${fa(g.hi)}°` : `${g.name} ${g.lo}–${g.hi}°`});
         continue;
       }
       const a = P(core, sa(g.th)), z = P(rMaxPx - 4, sa(g.th));
       el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: col, 'stroke-width': 7, opacity: 0.18, 'stroke-linecap': 'round'}, gSub);
-      subLabs.push({key: '__sub:' + g.key, s: sa(g.th), col, text: `${g.name} ${shown(g.th)}°`});
+      subLabs.push({key: '__sub:' + g.key, s: sa(g.th), col, text: `${g.name} ${fa(shown(g.th))}°`});
     }
   }
   // points: elements larger; points that crowd on the same ring and angle move apart across the ring
@@ -1250,6 +1252,8 @@ function drawAxis() {
   // names beside their symbols: try places around each symbol, outward first, and take the first that overlaps no
   // other name or symbol
   const boxes = placed.map(p => [p.q[0] - p.s, p.q[1] - p.s, p.q[0] + p.s, p.q[1] + p.s]);
+  // the tick numbers (11 px, centred 16 px outside the circle) are obstacles for every name
+  for (let sv = 0; sv < 360; sv += 30) { const t = P(rMaxPx + 16, sv); boxes.push([t[0] - 14, t[1] - 7, t[0] + 14, t[1] + 7]); }
   const labBox = (x, lp) => {
     const w = measure(x.label, x.sse ? f + 1 : f, true) + (x.sub ? measure(x.sub, f * 0.72, true) : 0), h = f + 1;
     const dx = lp[0] - x.q[0], dy = lp[1] - x.q[1], l = Math.hypot(dx, dy) || 1, ux = dx / l;
@@ -1275,8 +1279,6 @@ function drawAxis() {
   // little sideways) until they clear every symbol and residue name; draggable, and kept where the user put them
   if (outer) for (const x of pts) if (S.pos[x.key]) boxes.push(labBox(x, S.pos[x.key]));
   const moved = new Set(movedOf()), fs = f + 1;
-  // the tick numbers (11 px, centred 16 px outside the circle) are obstacles too
-  for (let sv = 0; sv < 360; sv += 30) { const t = P(rMaxPx + 16, sv); boxes.push([t[0] - 14, t[1] - 7, t[0] + 14, t[1] + 7]); }
   for (const L0 of subLabs) {
     const anc = p => Math.abs(p[0]) < 0.35 * Math.hypot(p[0], p[1]) ? 'middle' : p[0] > 0 ? 'start' : 'end';
     const box = (p, a) => { const w = measure(L0.text, fs, true), x0 = a === 'start' ? p[0] : a === 'end' ? p[0] - w : p[0] - w / 2; return [x0 - 2, p[1] - fs * 0.5, x0 + w + 2, p[1] + fs * 0.5]; };
@@ -1299,7 +1301,7 @@ function drawAxis() {
   for (const x of pts) {
     const col = x.col, g0 = el('g', {transform: `translate(${x.q[0].toFixed(1)},${x.q[1].toFixed(1)})`}, gRes);
     symbol(g0, x.ss || 'X', SZ(x), o.resCol === 'ss' || !col ? SSC[x.ss || 'X'].c : col);
-    el('title', {}, g0, `${x.label}${x.sub ? ' (' + x.sub + ')' : ''}  ${shown(x.th)}°, ${x.r.toFixed(1)} Å ${L('（軸から）', 'from the axis')}, z ${x.z.toFixed(1)} Å · ${L(...{M: ['主溝', 'major groove'], m: ['副溝', 'minor groove'], bb: ['骨格', 'backbone']}[x.part])}`);
+    el('title', {}, g0, `${x.label}${x.sub ? ' (' + x.sub + ')' : ''}  ${fa(shown(x.th))}°, ${x.r.toFixed(1)} Å ${L('（軸から）', 'from the axis')}, z ${x.z.toFixed(1)} Å · ${L(...{M: ['主溝', 'major groove'], m: ['副溝', 'minor groove'], bb: ['骨格', 'backbone']}[x.part])}`);
     // the name: beside the point, away from the centre (dragging it keeps a thin leader to the point)
     const [lx, ly] = S.pos[x.key];
     const ln = el('line', {stroke: '#9aa0a6', 'stroke-width': 0.7}, gLead);
@@ -1324,10 +1326,10 @@ function drawAxis() {
   if (!S.pos.__axnote) S.pos.__axnote = [-rMaxPx - 20, rMaxPx + 70];
   const gn = el('g', {id: 'legend-axis', transform: `translate(${S.pos.__axnote})`, 'data-drag': '__axnote'}, root);
   const from5 = sg > 0;
-  const lines = en ? [`Viewed down the DNA axis from the ${from5 ? '5′' : '3′'} end of strand ${topCh}; angles ${from5 ? 'clockwise' : 'counterclockwise'} from ${o.axZero === 'right' ? 'the right' : 'the top'}`,
+  const lines = en ? [`Viewed down the DNA axis from the ${from5 ? '5′' : '3′'} end of strand ${topCh}; angles ${from5 ? 'clockwise' : 'counterclockwise'} from ${o.axZero === 'right' ? 'the right' : 'the top'}${o.axFmt === 'pm' ? ' (−180° to 180°)' : ''}`,
     `0°: minor-groove side of base pair ${refN}${axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : ''}`,
     byPart ? 'Rings: what each residue or element mostly touches (typed interactions count double)' : `Radius: distance from the axis (phosphates at ${H.rP.toFixed(1)} Å)`]
-    : [`DNA の軸を ${topCh} 鎖の ${from5 ? '5′' : '3′'} 側から見た図。角度は${o.axZero === 'right' ? '右' : '上'}から${from5 ? '時計回り' : '反時計回り'}`,
+    : [`DNA の軸を ${topCh} 鎖の ${from5 ? '5′' : '3′'} 側から見た図。角度は${o.axZero === 'right' ? '右' : '上'}から${from5 ? '時計回り' : '反時計回り'}${o.axFmt === 'pm' ? '（−180°〜180°）' : ''}`,
     `0°：塩基対 ${refN} の副溝側${axOff() ? `${axOff() > 0 ? '＋' : '−'}${Math.abs(axOff())}°` : ''}`,
     byPart ? '円環：各残基・要素が主に触れている部分（種類のある相互作用は 2 倍に数える）' : `半径：軸からの距離（リン酸は ${H.rP.toFixed(1)} Å）`];
   lines.forEach((t, i) => el('text', {x: 0, y: i * 15, 'font-size': 11, fill: '#374151'}, gn, t));
@@ -2097,7 +2099,7 @@ function panel() {
     <div class="small">${L('線：描いている残基の角度を接触の数で重み付けした円周上の平均の向き（軸からの距離は使いません）。扇形：描いている残基をすべて含む、いちばん狭い角度の範囲。図の説明文の下書きにもこの定義が入ります。', 'Line: the circular mean of the angles of the residues drawn, weighted by their number of contacts (the distance from the axis is not used). Sector: the narrowest angular range holding every residue drawn. The draft legend states the same.')}</div>
     <div class="r"><span class="l">${L('半径', 'Radius')}</span><select id="oAxR"><option value="part"${o.axR === 'part' ? ' selected' : ''}>${L('触れている部分（主溝・副溝・骨格）', 'Part touched (grooves, backbone)')}</option><option value="dist"${o.axR === 'dist' ? ' selected' : ''}>${L('軸からの距離（Å）', 'Distance from the axis (Å)')}</option></select></div>
     <div class="r"><span class="l">${L('描くもの', 'Plot')}</span><select id="oAxLevel"><option value="both"${o.axLevel === 'both' ? ' selected' : ''}>${L('残基と二次構造要素', 'Residues and elements')}</option><option value="res"${o.axLevel === 'res' ? ' selected' : ''}>${L('残基だけ', 'Residues only')}</option><option value="sse"${o.axLevel === 'sse' ? ' selected' : ''}>${L('二次構造要素だけ（α4 など）', 'Elements only (α4 etc.)')}</option></select></div>
-    <div class="r"><span class="l">${L('角度', 'Angles')}</span><select id="oAxZero"><option value="up"${o.axZero === 'up' ? ' selected' : ''}>${L('0° を上', '0° at the top')}</option><option value="right"${o.axZero === 'right' ? ' selected' : ''}>${L('0° を右', '0° at the right')}</option></select><select id="oAxDir"><option value="cw"${o.axDir === 'cw' ? ' selected' : ''}>${L('時計回り（5′ 側から見る）', 'Clockwise (from the 5′ end)')}</option><option value="ccw"${o.axDir === 'ccw' ? ' selected' : ''}>${L('反時計回り（3′ 側から見る）', 'Counterclockwise (from the 3′ end)')}</option></select></div>
+    <div class="r"><span class="l">${L('角度', 'Angles')}</span><select id="oAxZero"><option value="up"${o.axZero === 'up' ? ' selected' : ''}>${L('0° を上', '0° at the top')}</option><option value="right"${o.axZero === 'right' ? ' selected' : ''}>${L('0° を右', '0° at the right')}</option></select><select id="oAxDir"><option value="cw"${o.axDir === 'cw' ? ' selected' : ''}>${L('時計回り（5′ 側から見る）', 'Clockwise (from the 5′ end)')}</option><option value="ccw"${o.axDir === 'ccw' ? ' selected' : ''}>${L('反時計回り（3′ 側から見る）', 'Counterclockwise (from the 3′ end)')}</option></select><select id="oAxFmt" title="${L('角度の書き方。どちらでも図の中身は同じです', 'How angles are written; the figure is the same either way')}"><option value="360"${o.axFmt !== 'pm' ? ' selected' : ''}>0–360°</option><option value="pm"${o.axFmt === 'pm' ? ' selected' : ''}>−180–180°</option></select></div>
     <div class="r"><span class="l">${L('名前', 'Names')}</span><select id="oAxLab"><option value="near"${o.axLab === 'near' ? ' selected' : ''}>${L('記号のすぐ横', 'Beside the symbol')}</option><option value="ring"${o.axLab === 'ring' ? ' selected' : ''}>${L('外側の円に並べる', 'On an outer ring')}</option></select></div>
     <div class="r"><span class="l" title="${L('円と目盛り（0° の位置）はそのままで、残基と名前だけを回します。目盛りで読む角度は回した分だけ変わり、図の注記に「0°＝副溝側 ± 何°」と書きます', 'Turns the residues and names only; the rings and ticks (0°) stay. Angles read on the ticks change by the turn, and the note says where 0° now points')}">${L('残基を回す', 'Turn residues')}</span><input type="range" id="oSpin" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="flex:1"><input type="number" id="oSpinN" min="-180" max="180" step="1" value="${o.axSpin || 0}" style="width:60px"> °</div>
     <div class="r"><label title="${L('図を回すと、開いている ShikaMol の 3D 表示も同じだけ回します', 'Turning the figure turns the open ShikaMol 3D view too')}"><input type="checkbox" id="oSpin3d"${o.spin3d ? ' checked' : ''}> ${L('ShikaMol の 3D 表示も一緒に回す', 'Turn the ShikaMol 3D view along')}</label></div>
@@ -2216,6 +2218,7 @@ $('#side').addEventListener('change', e => {
     case 'oAxLevel': o.axLevel = t.value; relayout(); return redraw();
     case 'oAxZero': o.axZero = t.value; relayout(); return redraw();
     case 'oAxDir': o.axDir = t.value; relayout(); return redraw();
+    case 'oAxFmt': o.axFmt = t.value; return redraw();
     case 'oAxLab': o.axLab = t.value; relayout(); return redraw();
     case 'oRot': o.rot = t.value; relayout(); return redraw();
     case 'oBpBars': o.bpBars = t.checked; return redraw();
@@ -2285,10 +2288,13 @@ $('#side').addEventListener('click', e => {
     return redraw();
   }
 });
-// turning the axial figure: labels (dragged ones too) turn with it, so the layout is kept; the 3D view can follow
+// turning the axial figure; the 3D view can follow
 function spinTo(v) {
   const o = S.opt, d = (v - (o.axSpin || 0)) * Math.PI / 180, c = Math.cos(d), s = Math.sin(d);
-  for (const [k, p] of Object.entries(S.pos)) if (!k.startsWith('__')) S.pos[k] = [p[0] * c - p[1] * s, p[0] * s + p[1] * c];
+  // names the user dragged turn with the figure; the others are placed again, because a horizontal name turned with
+  // its symbol no longer fits the gap it was placed in and runs into its neighbours
+  const moved = new Set(movedOf());
+  for (const [k, p] of Object.entries(S.pos)) if (!k.startsWith('__')) { if (moved.has(k)) S.pos[k] = [p[0] * c - p[1] * s, p[0] * s + p[1] * c]; else delete S.pos[k]; }
   o.axSpin = v;
   const r = $('#oSpin'), n = $('#oSpinN'); if (r) r.value = v; if (n) n.value = v;
   draw();
