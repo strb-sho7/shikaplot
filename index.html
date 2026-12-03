@@ -1139,6 +1139,8 @@ function mainPart(list) {
   return Object.keys(w).sort((a, b) => w[b] - w[a])[0];
 }
 const SSE_GREEK = {H: 'α', E: 'β', L: 'L'};
+// how each chain (or domain) is marked in the axial view; older layouts only had the on/off switch subArrows
+const subStyle = () => S.opt.subStyle || (S.opt.subArrows ? 'line' : 'none');
 function drawAxis() {
   DOMS = parseDomains();
   const H = helixFrame(), R = resByKey(), cs = shownContacts(), f = S.opt.font, o = S.opt;
@@ -1196,16 +1198,31 @@ function drawAxis() {
   el('circle', {cx: 0, cy: 0, r: rMaxPx, fill: 'none', stroke: '#4b5563', 'stroke-width': 1}, gGrid);
   gGrid.parentNode.insertBefore(gDNA, gGrid);
   // chains (or domains): the contact-weighted mean direction
-  if (o.subArrows) {
+  const subSt = subStyle();
+  if (subSt !== 'none') {
     const groups = new Map();
     pts.filter(x => !x.sse || o.axLevel === 'sse').forEach(x => {
       const r = x.res || R.get(x.list[0].r), d = o.resCol === 'domain' ? domainOf(r) : null, key = d ? 'd:' + d.name : 'c:' + r.ch;
-      if (!groups.has(key)) groups.set(key, {name: d ? d.name : chainName(r.ch), col: d ? d.c : chainColor(r.ch), sx: 0, sy: 0, w: 0});
-      const g = groups.get(key), a = x.th * Math.PI / 180; g.sx += x.n * Math.sin(a); g.sy += x.n * Math.cos(a); g.w += x.n;
+      if (!groups.has(key)) groups.set(key, {name: d ? d.name : chainName(r.ch), col: d ? d.c : chainColor(r.ch), sx: 0, sy: 0, w: 0, ths: []});
+      const g = groups.get(key), a = x.th * Math.PI / 180; g.sx += x.n * Math.sin(a); g.sy += x.n * Math.cos(a); g.w += x.n; g.ths.push(x.th);
     });
     G.subAngles = [...groups.values()].filter(g => g.w).map(g => ({...g, th: ((Math.atan2(g.sx, g.sy) * 180 / Math.PI) + 360) % 360})).sort((a, b) => a.th - b.th);
     for (const g of G.subAngles) {
-      const a = P(core, sa(g.th)), z = P(rMaxPx - 4, sa(g.th)), col = readable(g.col);
+      const col = readable(g.col);
+      if (subSt === 'fan') {
+        // the smallest arc holding every residue of the group: the circle minus its largest empty gap
+        const t = g.ths.map(v => ((v % 360) + 360) % 360).sort((p, q) => p - q);
+        let gap = -1, st = t[0];
+        t.forEach((v, i) => { const nx = i + 1 < t.length ? t[i + 1] : t[0] + 360, d = nx - v; if (d > gap) { gap = d; st = nx % 360; } });
+        const span = t.length > 1 ? 360 - gap : 0, sp = Math.max(span, 3), s0 = Math.min(sa(st), sa(st + span)) - (sp - span) / 2, s1 = s0 + sp;
+        const q = (rad, sv) => P(rad, sv).map(v => v.toFixed(1)).join(','), lg = sp > 180 ? 1 : 0, r0 = core, r1 = rMaxPx - 4;
+        el('path', {d: `M${q(r0, s0)} L${q(r1, s0)} A${r1},${r1} 0 ${lg} 1 ${q(r1, s1)} L${q(r0, s1)} A${r0},${r0} 0 ${lg} 0 ${q(r0, s0)} Z`, fill: col, opacity: 0.12, stroke: col, 'stroke-opacity': 0.5, 'stroke-width': 0.8}, gSub);
+        g.lo = shown(st); g.hi = shown(st + span);
+        const tp = P(rMaxPx + 36, (s0 + s1) / 2);
+        el('text', {x: tp[0].toFixed(1), y: (tp[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${g.lo}–${g.hi}°`);
+        continue;
+      }
+      const a = P(core, sa(g.th)), z = P(rMaxPx - 4, sa(g.th));
       el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: col, 'stroke-width': 7, opacity: 0.18, 'stroke-linecap': 'round'}, gSub);
       const t = P(rMaxPx + 36, sa(g.th));
       el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${shown(g.th)}°`);
@@ -2053,7 +2070,8 @@ function panel() {
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
-    ${isAx() ? `<div class="r"><label><input type="checkbox" id="oSub"${o.subArrows ? ' checked' : ''}> ${L('Chain（ドメイン色分けならドメイン）ごとの向きと角度', 'Direction and angle of each chain (or domain)')}</label></div>
+    ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
+    <div class="small">${L('線：描いている残基の角度を接触の数で重み付けした円周上の平均の向き（軸からの距離は使いません）。扇形：描いている残基をすべて含む、いちばん狭い角度の範囲。図の説明文の下書きにもこの定義が入ります。', 'Line: the circular mean of the angles of the residues drawn, weighted by their number of contacts (the distance from the axis is not used). Sector: the narrowest angular range holding every residue drawn. The draft legend states the same.')}</div>
     <div class="r"><span class="l">${L('半径', 'Radius')}</span><select id="oAxR"><option value="part"${o.axR === 'part' ? ' selected' : ''}>${L('触れている部分（主溝・副溝・骨格）', 'Part touched (grooves, backbone)')}</option><option value="dist"${o.axR === 'dist' ? ' selected' : ''}>${L('軸からの距離（Å）', 'Distance from the axis (Å)')}</option></select></div>
     <div class="r"><span class="l">${L('描くもの', 'Plot')}</span><select id="oAxLevel"><option value="both"${o.axLevel === 'both' ? ' selected' : ''}>${L('残基と二次構造要素', 'Residues and elements')}</option><option value="res"${o.axLevel === 'res' ? ' selected' : ''}>${L('残基だけ', 'Residues only')}</option><option value="sse"${o.axLevel === 'sse' ? ' selected' : ''}>${L('二次構造要素だけ（α4 など）', 'Elements only (α4 etc.)')}</option></select></div>
     <div class="r"><span class="l">${L('角度', 'Angles')}</span><select id="oAxZero"><option value="up"${o.axZero === 'up' ? ' selected' : ''}>${L('0° を上', '0° at the top')}</option><option value="right"${o.axZero === 'right' ? ' selected' : ''}>${L('0° を右', '0° at the right')}</option></select><select id="oAxDir"><option value="cw"${o.axDir === 'cw' ? ' selected' : ''}>${L('時計回り（5′ 側から見る）', 'Clockwise (from the 5′ end)')}</option><option value="ccw"${o.axDir === 'ccw' ? ' selected' : ''}>${L('反時計回り（3′ 側から見る）', 'Counterclockwise (from the 3′ end)')}</option></select></div>
@@ -2167,7 +2185,7 @@ $('#side').addEventListener('change', e => {
     case 'oGroove': o.grooves = t.checked; return redraw();
     case 'oGlyLink': o.glyLink = t.checked; relayout(); return redraw();
     case 'oC5': o.c5 = t.checked; relayout(); return redraw();
-    case 'oSub': o.subArrows = t.checked; return redraw();
+    case 'oSubSt': o.subStyle = t.value; o.subArrows = t.value !== 'none'; return redraw();
     case 'oSpin': case 'oSpinN': return saveLayout();
     case 'oSpin3d': o.spin3d = t.checked; saveLayout(); if (o.spin3d) sendView(true); return;
     case 'oAng0': o.ang0 = +t.value || 0; relayout(); return redraw();
@@ -2452,6 +2470,14 @@ function draftText(en) {
   const view = isLig() ? '' : isPP() ? '' : isAx()
     ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いています（0° は +1 の塩基対の副溝側' + (axOff() ? `から ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '') + '）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1' + (axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : '') + ').')
     : '';
+  // the chain (or domain) direction lines: say exactly how drawAxis computes them, since a legend has to
+  const subTxt = isAx() && subStyle() !== 'none' && (G.subAngles || []).length ? (() => {
+    const unit = o.axLevel === 'sse' ? Lx('二次構造要素', 'secondary-structure element') : Lx('残基', 'residue'), grp = o.resCol === 'domain' ? Lx('ドメイン（ドメインに入らない残基は Chain）', 'domain (chain for residues outside the domains)') : 'Chain';
+    if (subStyle() === 'fan') return Lx(`扇形は${grp}ごとに、図に描いた${unit}（の角度）をすべて含む、らせん軸のまわりのいちばん狭い角度の範囲を示し、数字はその範囲である。`,
+      ` Shaded sectors show, for each ${grp === 'Chain' ? 'chain' : grp}, the narrowest angular range around the helix axis that contains all of its ${unit}s drawn; the numbers give that range.`);
+    return Lx(`半透明の太線は${grp}ごとの向きで、図に描いた各${unit}の角度を、その${unit}の接触の数で重み付けして円周上で平均した方向（各${unit}をその角度を向いたベクトルとして足し合わせた向き。軸からの距離は使わない）を示し、端の数字はその角度である。`,
+      ` Thick translucent lines show the direction of each ${grp === 'Chain' ? 'chain' : grp}: the circular mean of the angles of the ${unit}s drawn, each weighted by its number of contacts (the ${unit}s summed as vectors pointing at their angles; the distance from the axis is not used), with the angle at the end of the line.`);
+  })() : '';
   const lineList = types.map(t => en ? `${TYPE_EN[t]} (${colourName(o.types[t].c, true)} ${DASH_EN[o.types[t].dash] || o.types[t].dash})` : `${tjaTxt(t)}（${colourName(o.types[t].c, false)}の${(DASH_N[o.types[t].dash] || [o.types[t].dash])[0]}）`);
   const what = isPP() ? Lx(`${prot} と ${part} の界面`, `the interface between ${prot} and ${part}`)
     : isLig() ? Lx(`${part} と ${prot} の相互作用`, `the interactions of ${part} with ${prot}`)
@@ -2459,8 +2485,8 @@ function draftText(en) {
   const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
   const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
   let legend = en
-    ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}`
-    : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}`;
+    ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
+    : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}${subTxt}`;
   const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
   const methods = en
     ? `Interactions were identified with ShikaMol (https://strb-sho7.github.io/shikamol/) using criteria adapted from PLIP (Salentin et al., 2015)${crit.length ? ': ' + crit.map(([t, c]) => `${TYPE_EN[t]}, ${c}`).join('; ') : ''}.`
