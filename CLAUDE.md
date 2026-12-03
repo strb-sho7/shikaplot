@@ -75,7 +75,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
   domains (`parseDomains`, `domainOf`).
 - Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
-  `drawAxis`, `axLegend`.
+  `drawAxis`, `axLegend`. Chain marks: `subStyle()` (`S.opt.subStyle` line | fan | none; old `subArrows`), `G.subAngles`;
+  the draft legend (`subTxt` in `draftText`) states how they are computed, so keep the two in step. The "残基を回す" slider (`axSpin`, `spinTo`) turns the residues only; rings and ticks stay (`zB`), angles
+  are read from the ticks (`shown()`), and `axOff()` (= `ang0` − sign × spin) gives where 0° points for the note and legend.
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
   (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
