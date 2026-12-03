@@ -1198,12 +1198,12 @@ function drawAxis() {
   el('circle', {cx: 0, cy: 0, r: rMaxPx, fill: 'none', stroke: '#4b5563', 'stroke-width': 1}, gGrid);
   gGrid.parentNode.insertBefore(gDNA, gGrid);
   // chains (or domains): the contact-weighted mean direction
-  const subSt = subStyle();
+  const subSt = subStyle(), subLabs = [];
   if (subSt !== 'none') {
     const groups = new Map();
     pts.filter(x => !x.sse || o.axLevel === 'sse').forEach(x => {
       const r = x.res || R.get(x.list[0].r), d = o.resCol === 'domain' ? domainOf(r) : null, key = d ? 'd:' + d.name : 'c:' + r.ch;
-      if (!groups.has(key)) groups.set(key, {name: d ? d.name : chainName(r.ch), col: d ? d.c : chainColor(r.ch), sx: 0, sy: 0, w: 0, ths: []});
+      if (!groups.has(key)) groups.set(key, {key, name: d ? d.name : chainName(r.ch), col: d ? d.c : chainColor(r.ch), sx: 0, sy: 0, w: 0, ths: []});
       const g = groups.get(key), a = x.th * Math.PI / 180; g.sx += x.n * Math.sin(a); g.sy += x.n * Math.cos(a); g.w += x.n; g.ths.push(x.th);
     });
     G.subAngles = [...groups.values()].filter(g => g.w).map(g => ({...g, th: ((Math.atan2(g.sx, g.sy) * 180 / Math.PI) + 360) % 360})).sort((a, b) => a.th - b.th);
@@ -1218,14 +1218,12 @@ function drawAxis() {
         const q = (rad, sv) => P(rad, sv).map(v => v.toFixed(1)).join(','), lg = sp > 180 ? 1 : 0, r0 = core, r1 = rMaxPx - 4;
         el('path', {d: `M${q(r0, s0)} L${q(r1, s0)} A${r1},${r1} 0 ${lg} 1 ${q(r1, s1)} L${q(r0, s1)} A${r0},${r0} 0 ${lg} 0 ${q(r0, s0)} Z`, fill: col, opacity: 0.12, stroke: col, 'stroke-opacity': 0.5, 'stroke-width': 0.8}, gSub);
         g.lo = shown(st); g.hi = shown(st + span);
-        const tp = P(rMaxPx + 36, (s0 + s1) / 2);
-        el('text', {x: tp[0].toFixed(1), y: (tp[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${g.lo}–${g.hi}°`);
+        subLabs.push({key: '__sub:' + g.key, s: (s0 + s1) / 2, col, text: `${g.name} ${g.lo}–${g.hi}°`});
         continue;
       }
       const a = P(core, sa(g.th)), z = P(rMaxPx - 4, sa(g.th));
       el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: col, 'stroke-width': 7, opacity: 0.18, 'stroke-linecap': 'round'}, gSub);
-      const t = P(rMaxPx + 36, sa(g.th));
-      el('text', {x: t[0].toFixed(1), y: (t[1] + 4).toFixed(1), 'font-size': f + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gSub, `${g.name} ${shown(g.th)}°`);
+      subLabs.push({key: '__sub:' + g.key, s: sa(g.th), col, text: `${g.name} ${shown(g.th)}°`});
     }
   }
   // points: elements larger; points that crowd on the same ring and angle move apart across the ring
@@ -1272,6 +1270,31 @@ function drawAxis() {
     }
     if (!pick) pick = [x.q[0] + (SZ(x) + 4) * Math.cos(a0), x.q[1] + (SZ(x) + 4) * Math.sin(a0)];
     S.pos[x.key] = pick; boxes.push(labBox(x, pick));
+  }
+  // the chain (or domain) names with their angles: beyond the outer ring in their direction, moved outwards (and a
+  // little sideways) until they clear every symbol and residue name; draggable, and kept where the user put them
+  if (outer) for (const x of pts) if (S.pos[x.key]) boxes.push(labBox(x, S.pos[x.key]));
+  const moved = new Set(movedOf()), fs = f + 1;
+  // the tick numbers (11 px, centred 16 px outside the circle) are obstacles too
+  for (let sv = 0; sv < 360; sv += 30) { const t = P(rMaxPx + 16, sv); boxes.push([t[0] - 14, t[1] - 7, t[0] + 14, t[1] + 7]); }
+  for (const L0 of subLabs) {
+    const anc = p => Math.abs(p[0]) < 0.35 * Math.hypot(p[0], p[1]) ? 'middle' : p[0] > 0 ? 'start' : 'end';
+    const box = (p, a) => { const w = measure(L0.text, fs, true), x0 = a === 'start' ? p[0] : a === 'end' ? p[0] - w : p[0] - w / 2; return [x0 - 2, p[1] - fs * 0.5, x0 + w + 2, p[1] + fs * 0.5]; };
+    let pos = moved.has(L0.key) && S.pos[L0.key];
+    if (!pos) {
+      find: for (let dr = 18; dr <= 160; dr += 10) for (const da of [0, 4, -4, 8, -8]) {
+        const q = P(rMaxPx + dr, L0.s + da);
+        if (!hits(box(q, anc(q)))) { pos = q; break find; }
+      }
+      if (!pos) pos = P(rMaxPx + 18, L0.s);
+      S.pos[L0.key] = pos;
+    }
+    // the anchor follows where the name sits now, so a name dragged to the other side still reads away from the circle
+    const a = anc(pos);
+    boxes.push(box(pos, a));
+    const tg = el('g', {id: 'sub-' + L0.key.slice(5).replace(/[^\w-]/g, '_'), transform: `translate(${pos[0].toFixed(1)},${pos[1].toFixed(1)})`, 'data-drag': L0.key}, gSub);
+    el('text', {x: 0, y: (fs * 0.36).toFixed(1), 'font-size': fs, 'font-weight': 'bold', 'text-anchor': a, fill: L0.col}, tg, L0.text);
+    el('title', {}, tg, L('ドラッグで移動', 'drag to move'));
   }
   for (const x of pts) {
     const col = x.col, g0 = el('g', {transform: `translate(${x.q[0].toFixed(1)},${x.q[1].toFixed(1)})`}, gRes);
