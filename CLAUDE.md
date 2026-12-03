@@ -37,11 +37,15 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 - Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
-  atom coordinates `xr`), `colors`, `crit`, `cut`.
+  atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
+  ({m: metal key, r: protein residue key, d, ra, ma}) are the protein residues coordinating them (`bridges`, `withBridges`,
+  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`).
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
-  group) instead of `n`/`part`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
-  (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>`.
+  group) instead of `n`/`part`. With several residues (a bonded group, or ligands and ions added to draw with it)
+  `lig.parts` lists them ({rn, ch, rs, ic, tag, c = which part}), each atom carries `r` (its residue tag) and `c`, and
+  `inner` holds the interactions between the parts (`la`, `lb`). Atom keys are then `a:<tag>:<name>`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
+  (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>` (parts joined by `+`).
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.
@@ -65,6 +69,12 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `autoPlaceLig`, `drawLig`, `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
   `ringsOfGraph`, `relax2D`, `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
   (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
+- Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
+  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
+  `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
+  `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()`.
+  `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together.
+  Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 
