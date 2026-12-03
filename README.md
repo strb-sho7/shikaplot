@@ -45,7 +45,7 @@ The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages
 - Interaction lines can run over the nucleic acid (the default, so lines crossing it stay visible) or under it.
 - Colour palettes as in ShikaMol (ShikaMol default, Okabe–Ito, pastel, grey) for the protein chains (or ShikaMol's own colours) and the DNA strands; single colours can still be picked.
 - Sessions: "Save session" writes the analysis with the layout and settings as .json; "Open session" or dropping the file on the page continues from there.
-- Save as SVG (editable in Illustrator, Inkscape or PowerPoint; the DNA, each interaction type, each chain's residues and the legends are named groups) or PNG (4×), or as JSON to continue later. Everything stays in the browser
+- Save as SVG (editable in Illustrator, Inkscape or PowerPoint; the DNA, each interaction type, each chain's residues and the legends are named groups) or PNG (4×), or as JSON to continue later. Each save asks for the file name (Chrome and Edge open the save dialog, where the folder can be chosen too). Everything stays in the browser
 
 ## Planned
 
