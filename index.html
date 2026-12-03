@@ -5,18 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ShikaPlot</title>
 <style>
-:root { --bg: #f4f5f7; --panel: #ffffff; --line: #d6d9de; --text: #1d2228; --sub: #5d6670; --acc: #2a6fdb; }
+:root { --bg: #14161b; --panel: #1c1f26; --line: #2c313b; --text: #e8eaee; --sub: #9aa2b1; --acc: #5aa9ff; --field: #0f1115; --sw: 320px; }
+/* the panels are dark as in ShikaMol; the drawing stays on white, as it will be printed */
 * { box-sizing: border-box; }
 body { margin: 0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
 header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header h1 { font-size: 15px; margin: 0 8px 0 0; }
 header .name { color: var(--sub); margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
 button, select, input { font: inherit; }
-button { padding: 4px 10px; border: 1px solid var(--line); background: #fff; border-radius: 6px; cursor: pointer; }
+button { padding: 4px 10px; border: 1px solid var(--line); background: #262b34; color: var(--text); border-radius: 6px; cursor: pointer; }
 button:hover { border-color: var(--acc); }
-button.pri { background: var(--acc); color: #fff; border-color: var(--acc); }
+button.pri { background: var(--acc); color: #04121f; border-color: var(--acc); font-weight: 600; }
+button:disabled, select:disabled { opacity: .5; cursor: default; }
+select, input[type=text], input[type=number], textarea { background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 2px 5px; }
+input[type=checkbox], input[type=range] { accent-color: var(--acc); }
+code { color: #c9d1dc; background: var(--field); padding: 0 3px; border-radius: 3px; }
 main { flex: 1; display: flex; min-height: 0; }
-aside { width: 320px; flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 10px 20px; }
+aside { width: var(--sw); flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 10px 20px; }
 aside details { border-bottom: 1px solid var(--line); padding: 6px 0; }
 aside summary { font-weight: 600; cursor: pointer; }
 .r { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
@@ -30,14 +35,19 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 .rl { display: flex; flex-wrap: wrap; gap: 2px 8px; margin: 3px 0 0 22px; }
 .rl label { white-space: nowrap; }
 .rl .n { color: var(--sub); font-size: 11px; }
+/* the bar between the panel and the drawing: drag to change the panel's width, double-click for the default */
+#sbar { flex: none; width: 7px; background: #232831; cursor: ew-resize; touch-action: none; position: relative; border-right: 1px solid var(--line); }
+#sbar::after { content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: #5a6375; }
+#sbar:hover, #sbar.drag { background: #2f3642; }
 #wrap { flex: 1; overflow: auto; position: relative; background: #fff; }
 #map { display: block; touch-action: none; user-select: none; }
 #map [data-drag] { cursor: grab; }
 #map [data-drag]:active { cursor: grabbing; }
-#empty { padding: 40px; color: var(--sub); max-width: 640px; }
+#empty { padding: 40px; color: #5d6670; max-width: 640px; }
+#empty a { color: #2a6fdb; }
 #msg { position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 14px; border-radius: 6px; opacity: 0; transition: opacity .3s; pointer-events: none; }
 #msg.on { opacity: .92; }
-@media (max-width: 760px) { main { flex-direction: column; } aside { width: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); } }
+@media (max-width: 760px) { main { flex-direction: column; } #sbar { display: none; } aside { width: auto; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); } }
 </style>
 </head>
 <body>
@@ -53,6 +63,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 </header>
 <main>
   <aside id="side"></aside>
+  <div id="sbar" data-tt="ドラッグでパネルの幅を変更（ダブルクリックで元の幅）|Drag to change the panel width (double-click for the default)"></div>
   <div id="wrap"><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
 </main>
 <div id="msg"></div>
@@ -67,6 +78,22 @@ const NS = 'http://www.w3.org/2000/svg';
 const MAP_KEY = 'shikamol_dnamap';
 document.documentElement.lang = EN ? 'en' : 'ja';
 document.querySelectorAll('[data-t]').forEach(b => { b.textContent = L(...b.dataset.t.split('|')); });
+document.querySelectorAll('[data-tt]').forEach(b => { b.title = L(...b.dataset.tt.split('|')); });
+// drag the bar between the panel and the drawing to resize the panel (kept in this browser)
+{
+  const bar = $('#sbar'), DEF = 320, KEY = 'shikaplot_sideW';
+  let w = DEF;
+  try { w = +localStorage.getItem(KEY) || DEF; } catch (e) {}
+  const setW = v => { w = Math.round(Math.max(240, Math.min(v, Math.max(240, innerWidth - 320)))); document.documentElement.style.setProperty('--sw', w + 'px'); };
+  setW(w);
+  let x0 = 0, w0 = 0;
+  bar.addEventListener('pointerdown', e => { x0 = e.clientX; w0 = $('#side').offsetWidth; bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); e.preventDefault(); });
+  bar.addEventListener('pointermove', e => { if (bar.classList.contains('drag')) setW(w0 + e.clientX - x0); });
+  const end = () => { if (!bar.classList.contains('drag')) return; bar.classList.remove('drag'); try { localStorage.setItem(KEY, w); } catch (er) {} };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('dblclick', () => { setW(DEF); try { localStorage.setItem(KEY, DEF); } catch (er) {} });
+  addEventListener('resize', () => setW(w));
+}
 
 /* interaction types: the keys match ShikaMol's; colours are chosen for a white page (ShikaMol's are for a dark viewer) */
 const TYPES = {
@@ -1643,7 +1670,7 @@ function panel() {
   ${isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
     <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
-    <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="color:${x.c};font-weight:bold">${esc(x.name)}</span>`).join('、') : L('（未設定）', '(none)'); })()}</div>
+    <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="background:${x.c};color:${readable(x.c) === x.c ? '#fff' : '#111'};font-weight:bold;padding:0 5px;border-radius:3px">${esc(x.name)}</span>`).join(' ') : L('（未設定）', '(none)'); })()}</div>
   </details>` : ''}
   <details open><summary>${L('DNA', 'DNA')}</summary>
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
