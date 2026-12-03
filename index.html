@@ -59,7 +59,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 <header>
   <h1>ShikaPlot</h1>
   <span class="name" id="name"></span>
-  <button id="bReset" data-t="配置を自動に戻す|Auto layout" title="">配置を自動に戻す</button>
+  <button id="bReset" data-t="自動調整|Auto-arrange" data-tt="手で動かした残基はそのままに、ほかの残基を今の表示に合わせて並べ直します（隠した残基のすき間も詰めます）|Re-arranges the residues you have not moved for what is shown now (closing the gaps of hidden ones); residues you moved stay">自動調整</button>
   <button id="bSave" data-t="セッションを保存|Save session" data-tt="解析結果と図の配置・設定を .json に保存します。「セッションを開く」かページへのドロップで続きから編集できます|Saves the analysis with the layout and settings as .json; open it again (or drop it on the page) to continue">セッションを保存</button>
   <button id="bOpen" data-t="セッションを開く|Open session" data-tt="保存したセッション（.json）を開きます。ページにドロップしても開けます|Opens a saved session (.json); dropping it on the page works too">セッションを開く</button>
   <button id="bPng" data-t="PNG 保存|Save PNG">PNG 保存</button>
@@ -120,11 +120,19 @@ const GROOVE_N = {M: ['主溝側', 'major groove'], m: ['副溝側', 'minor groo
 const THREE = r => r ? r.charAt(0) + r.slice(1).toLowerCase() : '';
 
 /* geometry of the ladder: one column per base pair (or unpaired nucleotide) */
-const W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, RAD = {P: 8, P3: 8, S: 12, O2: 12, B: 11};
+let W = 46, Y = {tP: 0, tS: 36, tB: 58, bB: 96, bS: 140, bP: 176}, BH = 22, BW = 11, RAD = {P: 8, P3: 8, S: 12, O2: 12, B: 11};
+// the ladder's sizes from the sliders (1 = the values above); rows are stacked from the part sizes and the gaps
+function ladderSizes() {
+  const z = S.opt.sz || {}, k = q => z[q] || 1, g = 16 * k('A');
+  RAD.P = RAD.P3 = 8 * k('P'); RAD.S = RAD.O2 = 12 * k('S'); BW = 11 * k('B'); BH = 22 * k('B'); RAD.B = BW;
+  W = Math.max(46 * k('W'), 2 * BW + 4, 2 * RAD.S + 6, 2 * RAD.P + 4);
+  Y.tP = 0; Y.tS = RAD.P + g + RAD.S; Y.tB = Y.tS + RAD.S + 10 * k('A'); Y.bB = Y.tB + BH + g;
+  Y.bS = Y.bB + BH + 10 * k('A') + RAD.S; Y.bP = Y.bS + RAD.S + g + RAD.P;
+}
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, resDraw: 'label', bbGrey: true, bondW: 1.5,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -243,7 +251,10 @@ const resByKey = () => new Map(D.res.map(r => [r.key, r]));
 function shownContacts() {
   const hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh), on = S.opt.types;
   const typed = new Set(D.contacts.filter(c => c.t !== 'cont').map(c => c.r));
+  // residues with fewer typed interactions than asked are left out (for crowded complexes such as CRISPR–DNA)
+  const nIx = new Map(); if (S.opt.minIx > 0) D.contacts.forEach(c => { if (c.t !== 'cont' && on[c.t] && on[c.t].on) nIx.set(c.r, (nIx.get(c.r) || 0) + 1); });
   return D.contacts.filter(c => on[c.t] && on[c.t].on && !hid.has(c.r) && !hidCh.has(c.r.split('|')[0]) && (isLig() || G.where[c.n])
+    && (!(S.opt.minIx > 0) || (nIx.get(c.r) || 0) >= S.opt.minIx)
     && (S.opt.onlyCont || typed.has(c.r)));
 }
 function chainName(ch) { return S.names[ch] || ch; }
@@ -341,6 +352,7 @@ function draw(noFit) {
   if (!noFit) fit();
 }
 function drawLadder() {
+  ladderSizes();
   const R = resByKey(), cs = shownContacts();
   autoPlace(cs, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
@@ -379,7 +391,7 @@ function drawLadder() {
     el('text', {x: sx, y: sy + 3.2, 'font-size': num.length > 3 ? 8 : 9, 'text-anchor': 'middle', fill: '#1f2937', 'font-weight': 'bold'}, gDNA, num);
     const by = top ? Y.tB : Y.bB;
     el('line', {x1: x, y1: top ? sy + RAD.S : by + BH, x2: x, y2: top ? by : sy - RAD.S, stroke: '#9aa0a6', 'stroke-width': 1.2}, gDNA);
-    el('rect', {x: x - 11, y: by, width: 22, height: BH, rx: 3, fill: touched.has(n + 'B') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1,
+    el('rect', {x: x - BW, y: by, width: 2 * BW, height: BH, rx: 3, fill: touched.has(n + 'B') ? '#e9ecef' : '#fff', stroke: '#6b7280', 'stroke-width': 1.1,
       'stroke-dasharray': unpaired ? '3 2' : ''}, gDNA);
     if (S.opt.letters) el('text', {x, y: by + BH / 2 + 4, 'font-size': 11, 'text-anchor': 'middle', fill: '#111827'}, gDNA, nt.b !== 'N' ? nt.b : nt.rn);
     el('title', {}, gDNA.lastChild || gDNA, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${unpaired ? L('（対になる塩基なし）', ' (unpaired)') : ''}`);
@@ -617,7 +629,8 @@ function autoPlaceDp(cs, keep) {
     for (const side of [0, 1]) {
       const list = items.filter(it => it.side === side).sort((a, b) => a.ideal - b.ideal);
       list.forEach(it => { it.size = it.ext.along + (vert() || S.opt.rot !== 'flat' ? 3 : 10); });
-      const total = list.reduce((a, it) => a + it.size, 0), lanes = Math.max(1, Math.ceil(total / (span * 1.6)));
+      // the number of columns: chosen, or as many as the names need to stay near what they touch
+      const total = list.reduce((a, it) => a + it.size, 0), lanes = +S.opt.lanes || Math.max(1, Math.ceil(total / (span * 1.6)));
       for (let l = 0; l < lanes; l++) {
         const lane = list.filter((it, i) => i % lanes === l);
         pack1D(lane);
@@ -804,9 +817,14 @@ function drawDp() {
         : rot ? {x: v < 0 ? d : -d, y: f * 0.36, 'text-anchor': v < 0 ? 'start' : 'end'}
         : {x: 0, y: v < 0 ? -d - 1 : d + f * 0.78, 'text-anchor': 'middle'};
       // secondary-structure colours are too light for text; the symbol carries them
-      const t = el('text', {...at, 'font-size': f, 'font-weight': 'bold', fill: S.opt.resCol === 'ss' ? '#111827' : readable(col)}, tg, resText(r));
-      if (S.opt.chainTag === 'sup') el('tspan', {'font-size': f * 0.72, dy: -f * 0.38}, t, chainName(r.ch));
-      else if (S.opt.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
+      // a white copy behind the name keeps it readable where lines pass (a separate element rather than paint-order,
+      // which some drawing programs ignore)
+      const mk = extra => { const x = el('text', {...at, 'font-size': f, 'font-weight': 'bold', ...extra}, tg, resText(r));
+        if (S.opt.chainTag === 'sup') el('tspan', {'font-size': f * 0.72, dy: -f * 0.38}, x, chainName(r.ch));
+        else if (S.opt.chainTag === 'paren') el('tspan', {}, x, ` (${chainName(r.ch)})`);
+        return x; };
+      if (S.opt.halo !== false) mk({fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', class: 'halo'});
+      const t = mk({fill: S.opt.resCol === 'ss' ? '#111827' : readable(col)});
       // an invisible box makes the whole name easy to grab
       const bb = t.getBBox(); el('rect', {x: bb.x, y: bb.y, width: bb.width, height: bb.height, fill: 'transparent'}, tg);
     }
@@ -976,7 +994,7 @@ function drawAxis() {
   // spin turns the whole figure (ticks included) without changing any angle value
   const z0 = (o.axZero === 'right' ? 90 : 0) + (o.axSpin || 0), sg = o.axDir === 'ccw' ? -1 : 1;
   const sa = th => z0 + sg * th, P = (rad, s) => [rad * Math.sin(s * Math.PI / 180), -rad * Math.cos(s * Math.PI / 180)];
-  const byPart = o.axR !== 'dist', k = 7, core = byPart ? 50 : H.rP * k, band = 84;
+  const zA = (o.sz && o.sz.A) || 1, byPart = o.axR !== 'dist', k = 7 * zA, core = byPart ? 50 * zA : H.rP * k, band = 84 * zA;     // the overall width slider scales the plot
   const ring = {M: core + band * 0.5, m: core + band * 1.5, bb: core + band * 2.5};
   // residues, and secondary-structure elements, at the mean of their atoms touching the DNA
   const by = new Map();
@@ -1644,6 +1662,7 @@ function panel() {
   const figTab = (isLig() ? '' : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind"><option value="dpV"${o.kind === 'dpV' ? ' selected' : ''}>${L('グラフ型（縦）', 'Graph (vertical)')}</option><option value="dpH"${o.kind === 'dpH' ? ' selected' : ''}>${L('グラフ型（横）', 'Graph (horizontal)')}</option><option value="axis"${o.kind === 'axis' ? ' selected' : ''}>${L('軸方向から（角度）', 'Down the axis (angles)')}</option><option value="ladder"${o.kind === 'ladder' ? ' selected' : ''}>${L('はしご図（リン酸・糖・塩基）', 'Ladder (phosphate, sugar, base)')}</option></select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
+    ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><label><input type="checkbox" id="oSub"${o.subArrows ? ' checked' : ''}> ${L('Chain（ドメイン色分けならドメイン）ごとの向きと角度', 'Direction and angle of each chain (or domain)')}</label></div>
     <div class="r"><span class="l">${L('半径', 'Radius')}</span><select id="oAxR"><option value="part"${o.axR === 'part' ? ' selected' : ''}>${L('触れている部分（主溝・副溝・骨格）', 'Part touched (grooves, backbone)')}</option><option value="dist"${o.axR === 'dist' ? ' selected' : ''}>${L('軸からの距離（Å）', 'Distance from the axis (Å)')}</option></select></div>
@@ -1658,6 +1677,7 @@ function panel() {
 `)) + sec(L('文字・凡例・表示', 'Text, legends, view'), `
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
+    <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
@@ -1681,7 +1701,9 @@ function panel() {
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
     <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="background:${x.c};color:${readable(x.c) === x.c ? '#fff' : '#111'};font-weight:bold;padding:0 5px;border-radius:3px">${esc(x.name)}</span>`).join(' ') : L('（未設定）', '(none)'); })()}</div>
   </details>` : '') + sec(`${L('残基', 'Residues')} <span class="small">${D.res.length}</span>`, `
-    <div class="small">${L('チェックを外すと図から外します。* は「その他の接触」だけの残基。', 'Untick to leave out. * marks residues with contacts only.')}</div>
+    <div class="r" title="${L('種類の決まった相互作用（水素結合・塩橋など）がこの本数より少ない残基を図から外します。接触の多い複合体（CRISPR など）で残基を絞るときに。0 ですべて', 'Leaves out residues with fewer typed interactions (H-bonds, salt bridges, …) than this; for crowded complexes such as CRISPR. 0 shows all')}"><span class="l">${L('絞り込み', 'Filter')}</span>${L('相互作用', 'interactions')} <input type="number" id="oMinIx" min="0" max="20" step="1" value="${o.minIx || 0}" style="width:52px"> ${L('本以上の残基だけ', 'or more')}</div>
+    <div class="r"><button id="bShowAll">${L('すべて表示に戻す', 'Show all')}</button></div>
+    <div class="small">${L('チェックを外すと図から外し、残りを自動で詰め直します（手で動かした残基はそのまま）。* は「その他の接触」だけの残基。', 'Untick to leave out; the rest close up automatically (residues you moved stay). * marks residues with contacts only.')}</div>
     ${chHtml}
 `);
   const nucTab = isLig() ? '' : sec(L('DNA', 'DNA'), `
@@ -1701,14 +1723,16 @@ function panel() {
     <div class="r">${[...G.byCh.keys()].map(ch => `<label title="${L('鎖の色', 'Strand colour')}"><input type="color" data-chc="${esc(ch)}" value="${strandColor(ch)}"> ${esc(ch)}</label>`).join(' ')}</div>
     <div class="small">${L('塩基の箱・外側の五角形（糖）・さらに外側の ○（リン酸）で描き、骨格は糖–リン酸–糖とジグザグにつなぎます。溝の帯は、残基が主溝側・副溝側の原子に触れると色が付きます。', 'Base box, sugar pentagon outside it and phosphate circles further out; the backbone zigzags sugar – phosphate – sugar. A groove bar is coloured when a residue touches major- or minor-groove atoms.')}</div>
     <div class="small" title="Luscombe NM, Laskowski RA, Thornton JM (1997) Nucleic Acids Res 25:4940–4945. Sagendorf JM, Berman HM, Rohs R (2017) Nucleic Acids Res 45:W89–W97. Mitra R et al. (2024) Nucleic Acids Res, doi:10.1093/nar/gkae970">${L('どの部分に触れているかを描き分ける考え方は NUCPLOT（Luscombe et al. 1997）と DNAproDB（Sagendorf et al. 2017; Mitra et al. 2024）を参考にしています。', 'Marking which part of a nucleotide is touched follows NUCPLOT (Luscombe et al. 1997) and DNAproDB (Sagendorf et al. 2017; Mitra et al. 2024).')}</div>
-`) + sec(L('大きさと間隔', 'Sizes and spacing'), `
+`) : '') + sec(L('大きさと間隔', 'Sizes and spacing'), isAx() ? `
+    ${slider('A', L('図の大きさ', 'Plot size'), L('円の半径（触れている部分の輪、または軸からの距離の目盛り）', 'Radius of the rings (parts touched, or the distance scale)'))}
+    <div class="r"><button id="bSzReset">${L('標準の大きさに戻す', 'Default sizes')}</button></div>` : `
     ${slider('P', L('リン酸', 'Phosphate'), L('リン酸の ○ の大きさ', 'Size of the phosphate circles'))}
     ${slider('S', L('糖', 'Sugar'), L('糖の五角形の大きさ', 'Size of the sugar pentagons'))}
     ${slider('B', L('塩基', 'Base'), L('塩基の箱の大きさ', 'Size of the base boxes'))}
     ${slider('W', L('1 塩基の幅', 'Per nucleotide'), L('らせんに沿った 1 塩基あたりの間隔（箱が重ならない幅より狭くはなりません）', 'Spacing along the helix per nucleotide (never so narrow that boxes overlap)'))}
     ${slider('A', L('全体の幅', 'Overall width'), L('塩基対の長さと、鎖から残基の列までの距離', 'Length of the base pairs and distance from the strands to the residue columns'))}
     <div class="r"><button id="bSzReset">${L('標準の大きさに戻す', 'Default sizes')}</button></div>
-    <div class="small">${L('100% が標準です。グラフ型の図に効きます。', '100% is the default; applies to the graph view.')}</div>`) : '');
+    <div class="small">${L('100% が標準です。', '100% is the default.')}</div>`);
   const tabBar = `<div id="ptabs">${tabs.map(([k, n]) => `<button data-ptab="${k}"${k === ptab ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
   side.innerHTML = tabBar + pane('fig', figTab) + pane('ix', ixTab) + pane('prot', protTab) + (isLig() ? pane('lig', `
   <details open><summary>${L('リガンド', 'Ligand')} ${esc(ligName())}</summary>
@@ -1728,8 +1752,8 @@ const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
 $('#side').addEventListener('change', e => {
   const t = e.target, o = S.opt;
   if (t.dataset.ty) { const s = o.types[t.dataset.ty], f = t.dataset.f; s[f] = f === 'on' ? t.checked : f === 'w' ? +t.value : t.value; return redraw(); }
-  if (t.dataset.res) { const k = t.dataset.res; S.hidden = S.hidden.filter(x => x !== k); if (!t.checked) S.hidden.push(k); return redraw(); }
-  if (t.dataset.ch) { const k = t.dataset.ch; S.hiddenCh = S.hiddenCh.filter(x => x !== k); if (!t.checked) S.hiddenCh.push(k); return redraw(); }
+  if (t.dataset.res) { const k = t.dataset.res; S.hidden = S.hidden.filter(x => x !== k); if (!t.checked) S.hidden.push(k); relayout(); return redraw(); }
+  if (t.dataset.ch) { const k = t.dataset.ch; S.hiddenCh = S.hiddenCh.filter(x => x !== k); if (!t.checked) S.hiddenCh.push(k); relayout(); return redraw(); }
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
   switch (t.id) {
@@ -1760,7 +1784,9 @@ $('#side').addEventListener('change', e => {
     case 'oPlus1': o.plus1 = +t.value; return redraw();
     case 'oMid': o.mid = t.checked; return redraw();
     case 'oLet': o.letters = t.checked; return redraw();
-    case 'oCont': o.onlyCont = t.checked; return redraw();
+    case 'oCont': o.onlyCont = t.checked; relayout(); return redraw();
+    case 'oLanes': o.lanes = +t.value; relayout(); return redraw();
+    case 'oMinIx': o.minIx = Math.max(0, +t.value || 0); relayout(); return redraw();
     case 'oFmt': o.fmt = t.value; panel(); return redraw();
     case 'oTag': o.chainTag = t.value; return redraw();
     case 'oSty': o.style = t.value; return redraw();
@@ -1871,7 +1897,10 @@ async function openFile(f) {
     if (j.shikamolDnaMap) start(j.data, j.layout); else if ((j.nts || j.atoms) && j.contacts) start(j, null); else throw new Error('format');
   } catch (err) { msg(L('このファイルは読めませんでした', 'Could not read this file')); }
 }
-$('#bReset').onclick = () => { if (!D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('配置を自動に戻しました', 'Layout reset')); };
+$('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手で動かした残基を残して並べ直しました', 'Re-arranged (residues you moved stay)')); };
+// everything back to the automatic layout, residues moved by hand included
+$('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('すべて自動の配置に戻しました', 'Layout reset')); });
+$('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
 function start(data, layout) {
   D = data;

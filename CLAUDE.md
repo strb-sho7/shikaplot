@@ -69,7 +69,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
   (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
-  `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol).
+  `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
+  `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()`.
+  Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 
