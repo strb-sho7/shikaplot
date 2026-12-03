@@ -51,7 +51,37 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 #sbar { flex: none; width: 7px; background: #232831; cursor: ew-resize; touch-action: none; position: relative; border-right: 1px solid var(--line); }
 #sbar::after { content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: #5a6375; }
 #sbar:hover, #sbar.drag { background: #2f3642; }
-#wrap { flex: 1; overflow: auto; position: relative; background: #fff; }
+#right { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+#wrap { flex: 1; min-height: 0; overflow: auto; position: relative; background: #fff; }
+/* the info pane under the figure (like ShikaMol's result pane): what is drawn, by which criteria, and a draft legend.
+   It is not part of the figure, so it never goes into the SVG or PNG */
+#ibar { flex: none; height: 6px; background: #232831; cursor: ns-resize; touch-action: none; border-top: 1px solid var(--line); position: relative; }
+#ibar::after { content: ""; position: absolute; left: 50%; top: 1px; width: 44px; height: 3px; margin-left: -22px; border-radius: 2px; background: #5a6375; }
+#ibar:hover, #ibar.drag { background: #2f3642; }
+#ibar.shut { display: none; }
+#info { flex: none; height: var(--ih, 210px); overflow: auto; background: var(--panel); padding: 0 12px 10px; }
+#info.shut { height: auto; overflow: hidden; padding-bottom: 0; }
+#info .ih { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; background: var(--panel); }
+#info .ih b { cursor: pointer; white-space: nowrap; }
+#info .ih .sum { color: var(--sub); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#info.shut .ib { display: none; }
+#info .ib { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(260px, 1.2fr) minmax(300px, 1.6fr); gap: 6px 18px; }
+#info h4 { margin: 4px 0 3px; font-size: 12px; color: var(--sub); font-weight: 600; }
+#info table { border-collapse: collapse; font-size: 12px; }
+#info td { padding: 1px 6px 1px 0; vertical-align: top; }
+#info td.n { text-align: right; color: var(--sub); }
+#info .kv div { margin: 1px 0; }
+#info .go { margin-top: 6px; padding: 5px 8px; border-left: 3px solid var(--acc); background: #5aa9ff10; font-size: 12px; }
+#info textarea { font-family: inherit; width: 100%; height: 118px; resize: vertical; font-size: 12px; line-height: 1.4; }
+@media (max-width: 1100px) { #info .ib { grid-template-columns: 1fr 1fr; } #info .ib > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 760px) { #info .ib { grid-template-columns: 1fr; } }
+#fullBtn { position: absolute; top: 8px; right: 22px; z-index: 4; background: #262b34e6; }
+#right:not(.has) #fullBtn { display: none; }
+/* full screen: only the figure, as in ShikaMol */
+/* the figure is scaled to fill the screen; dragging works through the SVG's own coordinates, so it is unaffected */
+body.figonly #wrap { overflow: hidden; }
+body.figonly #map { width: 100%; height: 100%; }
+body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar, body.figonly #info { display: none !important; }
 #map { display: block; touch-action: none; user-select: none; }
 #map [data-drag] { cursor: grab; }
 #map [data-drag]:active { cursor: grabbing; }
@@ -89,7 +119,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 <main>
   <aside id="side"></aside>
   <div id="sbar" data-tt="ドラッグでパネルの幅を変更（ダブルクリックで元の幅）|Drag to change the panel width (double-click for the default)"></div>
-  <div id="wrap"><div id="srcBox">
+  <div id="right"><div id="wrap"><div id="srcBox">
     <div class="r"><span class="l" data-t="構造|Structure">構造</span>
       <input type="text" id="srcId" placeholder="1DSZ" spellcheck="false" autocomplete="off" data-tt="PDB ID（4 文字、または pdb_ で始まる 12 文字）|PDB ID (4 characters, or 12 starting with pdb_)">
       <button id="srcGo" data-t="読み込む|Load">読み込む</button>
@@ -107,6 +137,9 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
     <div class="small" id="srcMsg"></div>
     <div class="small" data-t="解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。|The analysis (interaction criteria, secondary structure, bond orders) is ShikaMol's own, run hidden inside this page; the first load takes a few seconds.">解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。</div>
   </div><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
+  <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button>
+  <div id="ibar" data-tt="ドラッグで欄の高さを変更（ダブルクリックで元の高さ）|Drag to change the height (double-click for the default)"></div>
+  <div id="info" hidden></div></div>
 </main>
 <div id="msg"></div>
 <script>
@@ -437,6 +470,7 @@ function draw(noFit) {
   const gI = root.querySelector('#interactions'), gR = root.querySelector('#residues');
   if (S.opt.linesTop && gI && gR) root.insertBefore(gI, gR);
   if (!noFit) fit();
+  infoUpdate();
 }
 function drawLadder() {
   ladderSizes();
@@ -2011,7 +2045,7 @@ function panel() {
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
-`) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>` + anaNote();
+`);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
@@ -2305,6 +2339,208 @@ $('#src3d').onclick = () => {
   addEventListener('message', on);
 };
 
+/* ---------- the info pane under the figure ----------
+   What the figure shows and on what grounds: the structure and partner, the ShikaMol analysis it came from, which
+   residues are drawn (with typed interactions, or only within the contact distance) and which are left out, the
+   criteria, and a draft legend and Methods text. Every redraw refreshes it, so the counts follow the display options.
+   The criteria are ShikaMol's: to change them the analysis is run again there. */
+const SALT_N = {molstar: ['電荷をもつ原子間 < 5.0 Å（Mol*）', 'charged atoms < 5.0 Å apart (as in Mol*)'],
+  bt: ['電荷をもつ N–O < 4.0 Å（Barlow & Thornton 1983）', 'charged N–O < 4.0 Å (Barlow & Thornton, 1983)'],
+  kn: ['電荷中心 ≤ 4.0 Å かつ N–O ≤ 4.0 Å（Kumar & Nussinov 2002）', 'charge centres ≤ 4.0 Å and N–O ≤ 4.0 Å (Kumar & Nussinov, 2002)'],
+  plip: ['電荷中心 ≤ 5.5 Å（PLIP）', 'charge centres ≤ 5.5 Å (as in PLIP)']};
+// one criterion per interaction type; files from older ShikaMol versions carry only hb and salt, so the rest is blank
+function critOf(t, en) {
+  const c = D.crit || {}, Lx = (ja, e) => en ? e : ja, num = v => v != null && isFinite(+v) ? (+v).toFixed(1) : null;
+  switch (t) {
+    case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}`);
+    case 'water': return num(c.hb) && Lx(`水の O と両側の極性原子 2.5–${num(c.hb)} Å`, `water O to the polar atoms on both sides 2.5–${num(c.hb)} Å`);
+    case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0];
+    case 'metal': return num(c.metal) && Lx(`金属–N/O/S ≤ ${num(c.metal)} Å`, `metal–N/O/S ≤ ${num(c.metal)} Å`);
+    case 'pi': return num(c.pi) && Lx(`環の重心間 ≤ ${num(c.pi)} Å`, `ring centroids ≤ ${num(c.pi)} Å`);
+    case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å`, `cation–ring centroid ≤ ${num(c.catpi)} Å`);
+    case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å`, `halogen–acceptor ≤ ${num(c.hal)} Å`);
+    case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
+    case 'cont': return Lx(`重原子間 ≤ ${(+D.cut).toFixed(1)} Å（上のどれにも当たらないもの）`, `any heavy atoms ≤ ${(+D.cut).toFixed(1)} Å (none of the above)`);
+  }
+  return null;
+}
+// the partner, in words: the nucleic acid (DNA, RNA or both) with its chains, the ligand, or the other side
+function partnerOf(en) {
+  const Lx = (ja, e) => en ? e : ja;
+  if (isLig()) {
+    const ps = D.lig.parts || [D.lig];
+    return Lx('リガンド ', 'ligand ') + ps.map(p => `${p.rn} ${p.ch}${p.rs}${p.ic || ''}`).join(', ') + (D.lig.desc ? ` (${D.lig.desc})` : '');
+  }
+  if (isPP()) return D.pp.chB === '*' ? Lx(`Chain ${D.pp.chA} 以外のすべて`, `all chains but ${D.pp.chA}`) : Lx('Chain ', 'chain ') + D.pp.chB;
+  const ns = D.nts.filter((nt, n) => G && G.where && G.where[n]), rn = ns.map(nt => nt.rn || '');
+  const dna = rn.some(r => /^D[ACGTUI]$/.test(r)), rna = rn.some(r => /^[ACGUI]$/.test(r));
+  const kind = dna && rna ? Lx('DNA/RNA', 'DNA/RNA') : rna ? 'RNA' : dna ? 'DNA' : Lx('核酸', 'nucleic acid');
+  const by = new Map(); ns.forEach(nt => { if (!by.has(nt.ch)) by.set(nt.ch, []); by.get(nt.ch).push(nt.rs); });
+  return `${kind} ` + [...by].map(([ch, l]) => `${Lx('Chain ', 'chain ')}${ch} (${Math.min(...l)}–${Math.max(...l)})`).join(', ');
+}
+// the protein side; for a protein–protein figure, the first of the two sides
+function proteinOf(cs, en) {
+  if (isPP()) return (en ? 'chain ' : 'Chain ') + D.pp.chA;
+  const R = resByKey(), chs = [...new Set(cs.flatMap(cRes).map(k => R.get(k)).filter(r => r && !ionOf(r)).map(r => r.ch))].sort();
+  return chs.length ? (en ? 'chain' : 'Chain') + (chs.length > 1 && en ? 's ' : ' ') + chs.map(chainName).join(', ') : '–';
+}
+// what the figure shows now, in the same terms as the drawing functions
+function infoCounts() {
+  const R = resByKey(), cs = isPP() ? ppShown() : shownContacts(), br = isPP() ? [] : bridges(cs);
+  const shown = new Set(cs.flatMap(cRes)), typed = new Set(cs.filter(c => c.t !== 'cont').flatMap(cRes));
+  br.forEach(b => { shown.add(b.r); typed.add(b.r); });
+  // every residue the analysis found for the part drawn (for nucleic acids, the duplex on the page)
+  const all = new Set(D.contacts.filter(c => isLig() || isPP() || (G.where && G.where[c.n])).flatMap(cRes));
+  (D.mlinks || []).forEach(b => { if (all.has(b.m)) all.add(b.r); });
+  const hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh), byHand = [...all].filter(k => !shown.has(k) && (hid.has(k) || hidCh.has(k.split('|')[0])));
+  const ions = [...shown].filter(k => ionOf(R.get(k)));
+  const lines = {}; cs.forEach(c => { lines[c.t] = (lines[c.t] || 0) + 1; });
+  if (br.length) lines.metal = (lines.metal || 0) + br.length;
+  const side = [0, 0]; if (isPP()) shown.forEach(k => { const r = R.get(k); if (r) side[r.side ? 1 : 0]++; });
+  return {cs, shown: shown.size, typed: [...shown].filter(k => typed.has(k) && !ionOf(R.get(k))).length, cont: [...shown].filter(k => !typed.has(k)).length,
+    ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
+}
+const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
+  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'other contacts'};
+// a colour in words for the draft legend (the owner checks it against the figure)
+function colourName(hex, en) {
+  const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, Lx = (ja, e) => en ? e : ja;
+  if (d < 0.12) return mx > 0.65 ? Lx('薄い灰色', 'light grey') : mx > 0.3 ? Lx('灰色', 'grey') : Lx('黒', 'black');
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; h = (h * 60 + 360) % 360;
+  const N = [[15, '赤', 'red'], [45, '橙', 'orange'], [70, '黄', 'yellow'], [160, '緑', 'green'], [185, '青緑', 'teal'], [200, '水色', 'cyan'], [250, '青', 'blue'], [290, '紫', 'purple'], [335, '赤紫', 'magenta'], [361, '赤', 'red']];
+  const c = N.find(x => h < x[0]); return en ? c[2] : c[1];
+}
+const tjaTxt = t => t === 'hyd' ? '疎水性相互作用' : TYPES[t].ja;
+const DASH_EN = {solid: 'solid', dot: 'dotted', dash: 'dashed', dashdot: 'dash-dotted', long: 'long-dashed'};
+// a draft legend and Methods text; the owner edits them, so they say what was done rather than read as finished prose
+function draftText(en) {
+  const k = infoCounts(), a = D.ana, o = S.opt, types = TORDER.filter(t => k.lines[t]), Lx = (ja, e) => en ? e : ja;
+  const struct = /^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? `PDB ${D.name.toUpperCase()}` : D.name, prot = proteinOf(k.cs, en), part = partnerOf(en);
+  const view = isLig() ? '' : isPP() ? '' : isAx()
+    ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いています（0° は +1 の塩基対の副溝側）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1).')
+    : '';
+  const lineList = types.map(t => en ? `${TYPE_EN[t]} (${colourName(o.types[t].c, true)} ${DASH_EN[o.types[t].dash] || o.types[t].dash})` : `${tjaTxt(t)}（${colourName(o.types[t].c, false)}の${(DASH_N[o.types[t].dash] || [o.types[t].dash])[0]}）`);
+  const what = isPP() ? Lx(`${prot} と ${part} の界面`, `the interface between ${prot} and ${part}`)
+    : isLig() ? Lx(`${part} と ${prot} の相互作用`, `the interactions of ${part} with ${prot}`)
+    : Lx(`${prot} と ${part} の相互作用`, `the interactions of ${prot} with the ${part}`);
+  const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
+  const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
+  const legend = en
+    ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}`
+    : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}`;
+  const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
+  const methods = en
+    ? `Interactions were identified with ShikaMol (https://strb-sho7.github.io/shikamol/) using criteria adapted from PLIP (Salentin et al., 2015)${crit.length ? ': ' + crit.map(([t, c]) => `${TYPE_EN[t]}, ${c}`).join('; ') : ''}.`
+      + (a && a.iface != null ? ' Buried surface area was calculated by the Shrake–Rupley method (probe radius 1.4 Å; Shrake & Rupley, 1973), and the interface area was taken as half of the total buried surface area.' : '')
+      + ' The diagram was drawn with ShikaPlot (https://strb-sho7.github.io/shikaplot/).'
+    : `相互作用は ShikaMol（https://strb-sho7.github.io/shikamol/）で、PLIP（Salentin et al., 2015）に準じた基準で判定した${crit.length ? '（' + crit.map(([t, c]) => `${tjaTxt(t)}：${c}`).join('、') + '）' : ''}。`
+      + (a && a.iface != null ? '埋没表面積は Shrake–Rupley 法（プローブ半径 1.4 Å；Shrake & Rupley, 1973）で求め、界面面積はその合計の 1/2 とした。' : '')
+      + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
+  const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
+    .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
+  return {legend, methods, refs};
+}
+// the whole pane as plain text, for the clipboard (as ShikaMol's "figure information")
+function infoText() {
+  const k = infoCounts(), a = D.ana, out = [];
+  out.push(`ShikaPlot — ${D.name} (${new Date().toISOString().slice(0, 10)})`);
+  if (a) out.push(L(`ShikaMol 解析 ${a.n}「${a.title}」`, `ShikaMol analysis ${a.n} "${a.title}"`) + (a.iface != null ? L(`・界面面積 ${a.iface} Å²（埋没表面積 ${a.total} Å²）`, `, interface area ${a.iface} Å² (buried surface ${a.total} Å²)`) : ''));
+  out.push(L(`描いている残基 ${k.shown}（相互作用あり ${k.typed}・接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}）、描いていない残基 ${k.byHand + k.filtered}`,
+    `Residues drawn ${k.shown} (with interactions ${k.typed}, contacts only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}); not drawn ${k.byHand + k.filtered}`));
+  TORDER.filter(t => k.lines[t]).forEach(t => out.push(`  ${L(TYPES[t].ja, TYPES[t].en)}: ${k.lines[t]}  ${critOf(t, EN) || ''}`));
+  for (const en of [true, false]) { const d = draftText(en); out.push('', en ? 'Draft legend' : '図の説明文（下書き）', d.legend, '', en ? 'Draft methods' : 'Methods（下書き）', d.methods); }
+  out.push('', 'References', ...draftText(true).refs);
+  return out.join('\n');
+}
+let infoLang = (() => { try { return localStorage.getItem('shikaplot_infoLang') || 'en'; } catch (e) { return 'en'; } })();
+let infoShut = (() => { try { return localStorage.getItem('shikaplot_infoShut') === '1'; } catch (e) { return false; } })();
+function infoUpdate() {
+  const box = $('#info');
+  $('#right').classList.toggle('has', !!D);
+  if (!D || !S) { box.hidden = true; $('#ibar').classList.add('shut'); return; }
+  const scroll = box.scrollTop, k = infoCounts(), a = D.ana, R = resByKey();
+  box.hidden = false; box.classList.toggle('shut', infoShut); $('#ibar').classList.toggle('shut', infoShut);
+  const prot = proteinOf(k.cs, EN), part = partnerOf(EN);
+  const sum = `${esc(D.name)} · ${esc(isLig() ? part + ' ⇄ ' + prot : prot + ' ⇄ ' + part)} · ${L('残基', 'residues')} ${k.shown}（${L('相互作用', 'interactions')} ${k.typed} ＋ ${L('接触だけ', 'contacts only')} ${k.cont}）${a ? ` · ${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}` : ''}`;
+  const title = a ? (EN ? a.title.replace(/以外すべて$/, ' – everything else') : a.title) : '';
+  const d = draftText(infoLang === 'en');
+  const types = TORDER.filter(t => k.lines[t] || (D.contacts.some(c => c.t === t)));
+  box.innerHTML = `<div class="ih"><b id="iToggle" title="${L('欄を開く・畳む', 'Open or fold the pane')}">${infoShut ? '▸' : '▾'} ${L('この図について', 'About this figure')}</b><span class="sum">${sum}</span>
+    <button id="iCopyAll" title="${L('この欄の内容（対象・残基の内訳・判定条件・説明文と Methods の下書き・引用文献）をテキストでコピーします', 'Copies this pane (source, residues, criteria, draft legend and Methods, references) as text')}">${L('全文をコピー', 'Copy all')}</button>
+    <button id="iMol" title="${L('ShikaMol を新しいタブで開きます。判定条件・相手・接触距離を変えたら、ShikaMol で解析し直して送ってください', 'Opens ShikaMol in a new tab. To change the criteria, the partner or the contact distance, analyse again there and send it')}">${L('ShikaMol で開く', 'Open in ShikaMol')}</button></div>
+  <div class="ib">
+    <div class="kv"><h4>${L('対象', 'Source')}</h4>
+      <div>${L('構造', 'Structure')}: <b>${esc(D.name)}</b></div>
+      <div>${isPP() ? L('片側', 'Side 1') : isLig() ? L('リガンド', 'Ligand') : L('タンパク質', 'Protein')}: ${esc(isLig() ? part.replace(/^(リガンド|ligand) /, '') : prot)}</div>
+      <div>${isPP() ? L('相手側', 'Side 2') : isLig() ? L('相手', 'Partner') : L('核酸', 'Nucleic acid')}: ${esc(isLig() ? prot : part)}${isPP() && D.pp.sym ? `<div class="small">${esc(D.pp.sym)}</div>` : ''}</div>
+      ${a ? `<div title="${L('ShikaMol の「チェーン間の相互作用と界面面積」の表の、同じ番号の行と同じ計算です', 'The same computation as the row with this number in ShikaMol\'s "Chain interactions and interface area" table')}">${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}「${esc(title)}」</div>` : `<div class="small">${L('ShikaMol の解析番号のない古いデータです', 'Older data without a ShikaMol analysis number')}</div>`}
+      ${a && a.iface != null ? `<div>${L('界面面積', 'Interface area')} ${a.iface} Å²（${L('埋没表面積', 'buried surface')} ${a.total} Å²）</div>` : ''}
+      <div class="small">${L('解析', 'Analysed')} ${esc(new Date(D.made).toLocaleString())}</div></div>
+    <div><h4>${L('描いている残基', 'Residues drawn')}</h4>
+      <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}・${(+D.cut).toFixed(1)} Å 以内の接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}, contacts within ${(+D.cut).toFixed(1)} Å only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
+      ${isPP() ? `<div class="small">Chain ${esc(D.pp.chA)} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : 'Chain ' + D.pp.chB + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
+      ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
+      ${!S.opt.onlyCont ? `<div class="small">${L('接触だけの残基は描いていません（「相互作用」タブで切り替え）', 'Residues with contacts only are not drawn (switch in the Interactions tab)')}</div>` : ''}
+      <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
+      <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
+    <div><h4>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')} <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
+      <textarea id="iDraft" readonly>${esc(d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
+      <div class="small">${L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
+  </div>
+  <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「2D 相互作用図」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "2D interaction diagram"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
+  box.scrollTop = scroll;
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); let ok = false; try { ok = document.execCommand('copy'); } catch (er) {} a.remove(); return ok; }
+}
+$('#info').addEventListener('click', async e => {
+  const id = e.target.id;
+  if (id === 'iToggle') { infoShut = !infoShut; try { localStorage.setItem('shikaplot_infoShut', infoShut ? '1' : '0'); } catch (er) {} infoUpdate(); }
+  else if (id === 'iCopy') msg(await copyText($('#iDraft').value) ? L('下書きをコピーしました', 'Draft copied') : L('コピーできませんでした。欄から選んでコピーしてください', 'Could not copy; select the text in the box'));
+  else if (id === 'iCopyAll') msg(await copyText(infoText()) ? L('この図の情報をコピーしました', 'Figure information copied') : L('コピーできませんでした', 'Could not copy'));
+  else if (id === 'iMol') {
+    if (src) return $('#src3d').click();
+    window.open('../shikamol/' + (/^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? '?pdb=' + D.name : ''), '_blank');
+  }
+});
+$('#info').addEventListener('change', e => { if (e.target.id !== 'iLang') return; infoLang = e.target.value; try { localStorage.setItem('shikaplot_infoLang', infoLang); } catch (er) {} infoUpdate(); });
+// drag the bar above the pane to change its height (kept in this browser)
+{
+  const bar = $('#ibar'), DEF = 210, KEY = 'shikaplot_infoH';
+  let h = DEF; try { h = +localStorage.getItem(KEY) || DEF; } catch (e) {}
+  const setH = v => { h = Math.round(Math.max(90, Math.min(v, innerHeight * 0.7))); document.documentElement.style.setProperty('--ih', h + 'px'); };
+  setH(h);
+  let y0 = 0, h0 = 0;
+  bar.addEventListener('pointerdown', e => { y0 = e.clientY; h0 = $('#info').offsetHeight; bar.setPointerCapture(e.pointerId); bar.classList.add('drag'); e.preventDefault(); });
+  bar.addEventListener('pointermove', e => { if (bar.classList.contains('drag')) setH(h0 - (e.clientY - y0)); });
+  const end = () => { if (!bar.classList.contains('drag')) return; bar.classList.remove('drag'); try { localStorage.setItem(KEY, h); } catch (er) {} };
+  bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
+  bar.addEventListener('dblclick', () => { setH(DEF); try { localStorage.setItem(KEY, DEF); } catch (er) {} });
+}
+/* full screen: only the figure (header, panel and info pane hidden), with the browser's own full screen where it exists */
+let figOnly = false;
+function setFigOnly(on) {
+  if (on === figOnly || (on && !D)) return;
+  figOnly = on;
+  document.body.classList.toggle('figonly', on);
+  const d = document, touchFirst = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
+  try {
+    if (on && !touchFirst && !d.fullscreenElement && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {});
+    if (!on && d.fullscreenElement && d.exitFullscreen) d.exitFullscreen().catch(() => {});
+  } catch (e) {}
+  $('#fullBtn').dataset.t = on ? '⛶ 全画面を解除|⛶ Exit full screen' : '⛶ 全画面|⛶ Full screen';
+  $('#fullBtn').textContent = L(...$('#fullBtn').dataset.t.split('|'));
+}
+$('#fullBtn').onclick = () => setFigOnly(!figOnly);
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && figOnly) setFigOnly(false); });
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
+  if (e.key === 'f' || e.key === 'F') { if (D) { e.preventDefault(); setFigOnly(!figOnly); } }
+  else if (e.key === 'Escape' && figOnly && !document.fullscreenElement) setFigOnly(false);
+});
+
 /* ---------- saving ---------- */
 const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.-]+/g, '_') + (isLig() ? '_' + ligId().replace(/[^\w+]+/g, '_') : isPP() ? '_' + ppId().replace(/[^\w+]+/g, '_') : '_dnamap');
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
@@ -2360,17 +2596,6 @@ function start(data, layout) {
   if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else if (isPP()) { S.opt.kind = 'pp'; G = {}; if (!old) { S.opt.onlyCont = false; S.opt.types.cont.on = false; } } else buildLadder();
   panel(); draw(); saveLayout();
 }
-// where the figure's data came from: the row of ShikaMol's interface table it was drawn from, so figure and table can be
-// matched in a paper (older files and analyses made before this have no such row)
-function anaNote() {
-  const a = D && D.ana; if (!a) return '';
-  // the title exactly as ShikaMol's table shows it, so the two can be matched by eye
-  const t = EN ? a.title.replace(/以外すべて$/, ' – everything else') : a.title;
-  return `<div class="small" style="margin-top:4px" title="${esc(L('ShikaMol の「チェーン間の相互作用と界面面積」の表の、同じ番号の行と同じ計算です', 'The same computation as the row with this number in ShikaMol\'s "Chain interactions and interface area" table'))}">`
-    + L(`ShikaMol 解析 ${a.n}「${esc(t)}」`, `ShikaMol analysis ${a.n} "${esc(t)}"`)
-    + (a.iface != null ? L(`・界面面積 ${a.iface} Å²（埋没表面積 ${a.total} Å²）`, ` · interface area ${a.iface} Å² (buried surface ${a.total} Å²)`) : '')
-    + L(`・その他の接触 ${(+a.cut).toFixed(1)} Å 以内`, ` · other contacts within ${(+a.cut).toFixed(1)} Å`) + '</div>';
-}
 function setName() {
   $('#name').textContent = `${D.name}${isPP() ? ` — ${D.pp.chA} ⇄ ${D.pp.chB === '*' ? L(D.pp.chA + ' 以外', 'all but ' + D.pp.chA) : D.pp.chB}` : ''}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
 }
@@ -2384,6 +2609,7 @@ $('#bClose').onclick = () => {
   try { localStorage.removeItem(MAP_KEY); } catch (e) {}
   $('#map').innerHTML = ''; $('#map').removeAttribute('viewBox'); $('#map').removeAttribute('width'); $('#map').removeAttribute('height');
   $('#side').innerHTML = ''; $('#name').textContent = '';
+  setFigOnly(false); infoUpdate();
   emptyPage(); msg(L('閉じました', 'Closed'));
 };
 // switching the language redraws the panel and the page text; the figure's own language is the legend option

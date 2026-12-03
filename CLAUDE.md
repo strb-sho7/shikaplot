@@ -91,6 +91,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
+- Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
+  type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
+  hal), `draftText(en)` (draft legend, Methods, references), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
+  `shikaplot_infoShut`, draft language `shikaplot_infoLang`. Full screen: `setFigOnly` (body class `figonly`, `#fullBtn`, F / Esc).
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 
