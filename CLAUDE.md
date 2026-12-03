@@ -37,7 +37,9 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 - Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
-  atom coordinates `xr`), `colors`, `crit`, `cut`.
+  atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
+  ({m: metal key, r: protein residue key, d, ra, ma}) are the protein residues coordinating them (`bridges`, `withBridges`,
+  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`).
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
   group) instead of `n`/`part`. With several residues (a bonded group, or ligands and ions added to draw with it)

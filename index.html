@@ -132,7 +132,7 @@ function ladderSizes() {
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, resDraw: 'label', bbGrey: true, bondW: 1.5,
+  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5,
   types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -253,8 +253,10 @@ function shownContacts() {
   const typed = new Set(D.contacts.filter(c => c.t !== 'cont').map(c => c.r));
   // residues with fewer typed interactions than asked are left out (for crowded complexes such as CRISPR–DNA)
   const nIx = new Map(); if (S.opt.minIx > 0) D.contacts.forEach(c => { if (c.t !== 'cont' && on[c.t] && on[c.t].on) nIx.set(c.r, (nIx.get(c.r) || 0) + 1); });
+  const R = resByKey(), ion = k => !!ionOf(R.get(k));
   return D.contacts.filter(c => on[c.t] && on[c.t].on && !hid.has(c.r) && !hidCh.has(c.r.split('|')[0]) && (isLig() || G.where[c.n])
-    && (!(S.opt.minIx > 0) || (nIx.get(c.r) || 0) >= S.opt.minIx)
+    && (S.opt.ions !== false || !ion(c.r))
+    && (!(S.opt.minIx > 0) || ion(c.r) || (nIx.get(c.r) || 0) >= S.opt.minIx)
     && (S.opt.onlyCont || typed.has(c.r)));
 }
 function chainName(ch) { return S.names[ch] || ch; }
@@ -276,9 +278,50 @@ function tint(hex, k) {
   const n = parseInt(hex.slice(1), 16), f = v => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0');
   return '#' + f(n >> 16) + f((n >> 8) & 255) + f(n & 255);
 }
+/* metal ions: drawn as the element with its charge (Mg²⁺) in the metal colour, rather than as a residue name.
+   ShikaMol marks them (ion); older files are recognised by the residue name. Charges follow the Chemical Component
+   Dictionary's names: FE is iron(III), FE2 iron(II), CU copper(II), CU1 copper(I) */
+const ION_Q = {LI: 1, NA: 1, K: 1, RB: 1, CS: 1, AG: 1, CU1: 1, MG: 2, CA: 2, SR: 2, BA: 2, MN: 2, FE2: 2, CO: 2, NI: 2, CU: 2, ZN: 2, CD: 2, HG: 2, PB: 2, PD: 2, PT: 2,
+  FE: 3, MN3: 3, AL: 3, GA: 3, LA: 3, GD: 3, TB: 3, YB: 3, LU: 3, EU: 3, SM: 3, CE: 3, PR: 3};
+const ionOf = r => r && (r.ion || (r.kind === 'lig' && ION_Q[r.rn] ? r.rn.replace(/\d+$/, '') : ''));
+const SUP = {1: '⁺', 2: '²⁺', 3: '³⁺'};
 function resText(r) {
+  const ion = ionOf(r);
+  if (ion) {
+    // the number only when two ions of the same kind are in the map (two Mg²⁺ in an active site)
+    const twin = D.res.some(x => x !== r && x.rn === r.rn && ionOf(x));
+    return ion[0] + ion.slice(1).toLowerCase() + (SUP[ION_Q[r.rn]] || '') + (twin ? ' ' + r.rs + (r.ic || '') : '');
+  }
   const base = r.kind === 'lig' ? r.rn + r.rs : (S.opt.fmt === '3' ? THREE(r.rn) : r.one) + r.rs + r.ic;
   return base;
+}
+// the colour of a residue's label: its chain's, or the metal colour for an ion
+const labCol = r => ionOf(r) ? S.opt.types.metal.c : chainColor(r.ch);
+/* protein – metal – nucleic acid bridges (ShikaMol's mlinks): the residues coordinating a metal that is in the map,
+   shown with a line to the metal. A residue that touches only the metal is placed by the metal's own contacts */
+function bridges(cs) {
+  if (S.opt.mBridge === false || S.opt.ions === false || !D.mlinks) return [];
+  const shown = new Set(cs.map(c => c.r)), hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh);
+  // one line per residue and metal; the atoms (a side-chain O and the main-chain O, say) go in its tooltip
+  const by = new Map();
+  for (const b of D.mlinks) {
+    if (!shown.has(b.m) || hid.has(b.r) || hidCh.has(b.r.split('|')[0])) continue;
+    const k = b.r + '#' + b.m, cur = by.get(k);
+    if (!cur) by.set(k, {...b, all: [b]}); else { cur.all.push(b); if (b.d < cur.d) Object.assign(cur, b, {all: cur.all}); }
+  }
+  return [...by.values()];
+}
+function withBridges(cs, br) {
+  const shown = new Set(cs.map(c => c.r)), add = [];
+  for (const b of br) if (!shown.has(b.r)) { cs.filter(c => c.r === b.m).forEach(c => add.push({...c, r: b.r, viaMetal: true})); shown.add(b.r); }
+  return cs.concat(add);
+}
+// one bridge line, from the residue's label to the metal's; ends(p) cuts it at the two labels
+function bridgeLine(parent, b, ends) {
+  const ty = S.opt.types.metal, R = resByKey(), r = R.get(b.r), m = R.get(b.m), e = ends();
+  const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round', class: 'metal-bridge'}, parent);
+  el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${resText(m)}  ${L('金属配位', 'metal coordination')}\n` + (b.all || [b]).sort((x, y) => x.d - y.d).map(x => `${x.ra}–${x.ma}  ${x.d.toFixed(2)} Å`).join('\n'));
+  for (const k of [b.r, b.m]) { if (!lineIndex.has(k)) lineIndex.set(k, []); lineIndex.get(k).push(() => { const q = ends(); ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]); }); }
 }
 const measure = (() => { const cv = document.createElement('canvas').getContext('2d'); return (t, px, bold) => { cv.font = `${bold ? 'bold ' : ''}${px}px Arial, Helvetica, sans-serif`; return cv.measureText(t).width; }; })();
 function labelSize(r) {
@@ -353,8 +396,8 @@ function draw(noFit) {
 }
 function drawLadder() {
   ladderSizes();
-  const R = resByKey(), cs = shownContacts();
-  autoPlace(cs, true);
+  const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
+  autoPlace(csP, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
   // contacted parts are drawn a little darker, so a reader sees where the protein touches
   const touched = new Set(cs.map(c => c.n + c.part));
@@ -422,9 +465,9 @@ function drawLadder() {
     });
   }
   // residue labels
-  const shownRes = [...new Set(cs.map(c => c.r))];
+  const shownRes = [...new Set(csP.map(c => c.r))];
   for (const k of shownRes) {
-    const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = chainColor(r.ch);
+    const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
     if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : col, 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
@@ -432,12 +475,17 @@ function drawLadder() {
     else if (S.opt.chainTag === 'paren') el('tspan', {}, t, ` (${chainName(r.ch)})`);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   }
+  // protein – metal bridges, from label edge to label edge
+  for (const b of br) bridgeLine(typeGroup(gLines, 'metal'), b, () => {
+    const pr = S.pos[b.r], pm = S.pos[b.m], e1 = lineEnds(pr, labelSize(R.get(b.r)), pm, 0, 0), e2 = lineEnds(pm, labelSize(R.get(b.m)), pr, 0, 0);
+    return [e1[0], e1[1], e2[0], e2[1]];
+  });
   // the centre line between −1 and +1
   const ys = Object.values(S.pos).map(p => p[1]);
   const y0 = Math.min(Y.tP - 30, ...ys) - 6, y1 = Math.max(Y.bP + 30, ...ys) + 6;
   if (S.opt.num === 'rel' && S.opt.mid) el('line', {x1: colX(S.opt.plus1) - W / 2, x2: colX(S.opt.plus1) - W / 2, y1: y0, y2: y1, stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA);
   const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
-  legends(cs, R, shownRes, [xs[0], y1 + 24]);
+  legends(br.length ? cs.concat({t: 'metal'}) : cs, R, shownRes, [xs[0], y1 + 24]);
 }
 function legends(cs, R, shownRes, at) {
   if (S.opt.legend) {
@@ -575,6 +623,7 @@ function parseDomains() {
 let DOMS = [];
 const domainOf = r => DOMS.find(d => (!d.chs || d.chs.has(r.ch)) && d.ranges.some(([a, b]) => r.rs >= a && r.rs <= b));
 function resColor(r) {
+  if (ionOf(r)) return S.opt.types.metal.c;
   if (S.opt.resCol === 'ss') return SSC[resSS(r)].c;
   if (S.opt.resCol === 'domain') { const d = domainOf(r); return d ? d.c : '#7f7f7f'; }
   return chainColor(r.ch);
@@ -692,7 +741,8 @@ function drawDp() {
   DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A');
   DP.W = Math.max(30 * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
   const R = resByKey(), cs = shownContacts(), nts = D.nts, {bu, bv} = DP;
-  autoPlaceDp(cs, true);
+  const br = bridges(cs), csP = withBridges(cs, br);
+  autoPlaceDp(csP, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gRes = el('g', {id: 'residues'}, root);
   const touched = new Set(cs.map(c => c.n + c.part + (c.part === 'B' ? c.g : ''))), hit = new Set(cs.map(c => c.n));
   const gLink = el('g', {id: 'DNA-backbone'}, gDNA), gPair = el('g', {id: 'DNA-base-pairs'}, gDNA), gNt = el('g', {id: 'DNA-nucleotides'}, gDNA);
@@ -801,7 +851,7 @@ function drawDp() {
     });
   }
   // residues: the name (and a symbol), on the side away from the DNA; the line starts at the end nearest the DNA
-  const shownRes = [...new Set(cs.map(c => c.r))];
+  const shownRes = [...new Set(csP.map(c => c.r))];
   const chG = new Map();
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], col = resColor(r);
@@ -830,10 +880,12 @@ function drawDp() {
     }
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic}${domainOf(r) ? ' · ' + domainOf(r).name : ''} — ${L('ドラッグで移動', 'drag to move')}`);
   }
+  // protein – metal bridges between the two names' anchor points (the ends facing the DNA)
+  for (const b of br) bridgeLine(typeGroup(gLines, 'metal'), b, () => segEnds(S.pos[b.r], S.pos[b.m], 5, 5, 0));
   // legends: below a horizontal map, to the right of a vertical one
-  const bb = root.getBBox(), at = vert() ? [bb.x + bb.width + 40, bb.y + 10] : [bb.x, bb.y + bb.height + 30];
-  if (S.opt.legend) dpLegend(cs, R, shownRes, at);
-  legends(cs, R, shownRes, vert() ? [at[0], at[1] + 260] : [at[0] + 470, at[1]]);
+  const bb = root.getBBox(), at = vert() ? [bb.x + bb.width + 40, bb.y + 10] : [bb.x, bb.y + bb.height + 30], csL = br.length ? cs.concat({t: 'metal'}) : cs;
+  if (S.opt.legend) dpLegend(csL, R, shownRes, at);
+  legends(csL, R, shownRes, vert() ? [at[0], at[1] + 260] : [at[0] + 470, at[1]]);
 }
 // the symbol legend: nucleotides, base pairs and residue colours
 function dpLegend(cs, R, shownRes, at) {
@@ -1306,7 +1358,7 @@ function autoPlaceLig(cs, keep) {
 }
 // one residue name (box or coloured text), draggable
 function resLabel(parent, k) {
-  const r = resByKey().get(k), [x, y] = S.pos[k], sz = labelSize(r), col = chainColor(r.ch);
+  const r = resByKey().get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
   const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, parent);
   if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
   const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : readable(col), 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
@@ -1704,6 +1756,8 @@ function panel() {
 `) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
+    ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
+      ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>` : ''}
     <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
     <div class="r"><label><input type="checkbox" id="oCont"${o.onlyCont ? ' checked' : ''}> ${L(`種類の決まった相互作用のない残基も描く（${D.cut} Å 以内の接触）`, `Also draw residues with only contacts (within ${D.cut} Å)`)}</label></div>
     <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>
@@ -1820,6 +1874,8 @@ $('#side').addEventListener('change', e => {
     case 'oBbGrey': o.bbGrey = t.checked; return redraw();
     case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLinesTop': o.linesTop = t.checked; return redraw();
+    case 'oIons': o.ions = t.checked; relayout(); return redraw();
+    case 'oMBridge': o.mBridge = t.checked; relayout(); return redraw();
     case 'oDragChain': o.dragChain = t.checked; return saveLayout();
     // a palette replaces the colours picked one by one for those chains
     case 'oPalP': o.palP = t.value; protChains().forEach(ch => delete S.colors[ch]); panel(); return redraw();
