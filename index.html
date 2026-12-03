@@ -2454,14 +2454,20 @@ function colourName(hex, en) {
 const tjaTxt = t => t === 'hyd' ? '疎水性相互作用' : TYPES[t].ja;
 const DASH_EN = {solid: 'solid', dot: 'dotted', dash: 'dashed', dashdot: 'dash-dotted', long: 'long-dashed'};
 // a draft legend and Methods text; the owner edits them, so they say what was done rather than read as finished prose
-function draftText(en) {
+// short: a concise legend (journals with word limits); the long one also explains the marks of the figure
+function draftText(en, short = infoShort()) {
   const k = infoCounts(), a = D.ana, o = S.opt, types = TORDER.filter(t => k.lines[t]), Lx = (ja, e) => en ? e : ja;
   const struct = /^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? `PDB ${D.name.toUpperCase()}` : D.name, prot = proteinOf(k.cs, en), part = partnerOf(en);
-  const view = isLig() ? '' : isPP() ? '' : isAx()
-    ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いています（0° は +1 の塩基対の副溝側' + (axOff() ? `から ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '') + '）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1' + (axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : '') + ').')
+  const z0 = axOff() ? ` ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '';
+  const view = isLig() || isPP() ? '' : isAx() && short
+    ? Lx(`残基はらせん軸のまわりの角度で置いた（0° は +1 の塩基対の副溝側${z0}）。`, ` Residues are placed by their angle around the helix axis (0°, minor-groove side of base pair +1${z0}).`)
+    : isAx()
+    ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いた（0° は +1 の塩基対の副溝側' + (axOff() ? `から ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '') + '）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1' + (axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : '') + ').')
     : '';
   // the chain (or domain) direction lines: say exactly how drawAxis computes them, since a legend has to
   const subTxt = isAx() && subStyle() !== 'none' && (G.subAngles || []).length ? (() => {
+    if (short) return subStyle() === 'fan' ? Lx('扇形は Chain ごとに残基が占める角度の範囲を示す。', ' Sectors, angular range of each chain.')
+      : Lx('太線は Chain ごとの接触で重み付けした平均の向きを示す。', ' Thick lines, contact-weighted mean direction of each chain.');
     const unit = o.axLevel === 'sse' ? Lx('二次構造要素', 'secondary-structure element') : Lx('残基', 'residue'), grp = o.resCol === 'domain' ? Lx('ドメイン（ドメインに入らない残基は Chain）', 'domain (chain for residues outside the domains)') : 'Chain';
     if (subStyle() === 'fan') return Lx(`扇形は${grp}ごとに、図に描いた${unit}（の角度）をすべて含む、らせん軸のまわりのいちばん狭い角度の範囲を示し、数字はその範囲である。`,
       ` Shaded sectors show, for each ${grp === 'Chain' ? 'chain' : grp}, the narrowest angular range around the helix axis that contains all of its ${unit}s drawn; the numbers give that range.`);
@@ -2474,9 +2480,26 @@ function draftText(en) {
     : Lx(`${prot} と ${part} の相互作用`, `the interactions of ${prot} with the ${part}`);
   const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
   const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
-  let legend = en
+  // what the marks of the figure mean, for the long legend only
+  const marks = [];
+  if (!short && !isLig() && !isPP() && !isAx()) {
+    marks.push(o.ntFill === 'part' ? Lx('触れた部分（塩基・糖・リン酸）を色で塗った。', ' Contacted bases, sugars and phosphates are filled.')
+      : Lx('接触したヌクレオチドを鎖の色で塗った。', ' Contacted nucleotides are filled in their strand colour.'));
+    if (o.grooves) marks.push(Lx('塩基の箱の太線は主溝側、3 つの点は副溝側の原子への接触を示す。', ' A bar on a base marks a contact on its major-groove edge, three dots one on its minor-groove edge.'));
+    if (o.num === 'rel') marks.push(Lx('ヌクレオチドの番号は中心からの位置（−1, +1）で、相補鎖は ′ を付けた。', ' Nucleotides are numbered from the centre (−1, +1); primes mark the complementary strand.'));
+  }
+  // the colour choice exists in the unrolled and axial views only; elsewhere names are in chain colours
+  const rc = isDp() ? o.resCol : 'chain';
+  if (!short && !isAx()) marks.push(rc === 'ss' ? Lx('残基は二次構造で色分けした。', ' Residues are coloured by secondary structure.')
+    : rc === 'domain' ? Lx('残基名はドメインごとに色分けした。', ' Residue names are coloured by domain.')
+    : Lx('残基名は Chain ごとに色分けした。', ' Residue names are coloured by chain.'));
+  let legend = short ? (en
+    ? `Interactions ${isPP() ? 'across ' + what : isLig() ? 'of ' + part + ' with ' + prot : 'of ' + prot + ' with the ' + part}${sym} in ${struct}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
+    : `${struct} における${what}${sym}。線：${lineList.join('、')}。${view}${subTxt}`)
+    : en
     ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
     : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}${subTxt}`;
+  legend += marks.join('');
   const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
   const methods = en
     ? `Interactions were identified with ShikaMol (https://strb-sho7.github.io/shikamol/) using criteria adapted from PLIP (Salentin et al., 2015)${crit.length ? ': ' + crit.map(([t, c]) => `${TYPE_EN[t]}, ${c}`).join('; ') : ''}.`
@@ -2496,7 +2519,7 @@ function draftText(en) {
 // owner turns it into prose and adds the biology
 const TYPE_EN1 = {salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
   catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts'};
-function resultsText(en) {
+function resultsText(en, short = infoShort()) {
   const k = infoCounts(), R = resByKey(), Lx = (ja, e) => en ? e : ja, cs = k.cs.filter(c => c.t !== 'cont');
   const and = l => !l.length ? '' : en ? (l.length < 3 ? l.join(' and ') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]) : l.join('、');
   const uniq = l => [...new Set(l)], cap = t => /^[a-z]/.test(t) ? t[0].toUpperCase() + t.slice(1) : t;
@@ -2509,6 +2532,12 @@ function resultsText(en) {
     const a = D.ana;
     out.push(en ? `The interface between chain ${sides[0]} and ${D.pp.chB === '*' ? 'the rest of the structure' : 'chain ' + sides[1]}${a && a.iface != null ? ` buries ${a.total} Å² (interface area ${a.iface} Å²) and` : ''} involves ${k.side[0]} residues of chain ${sides[0]} and ${k.side[1]} of ${D.pp.chB === '*' ? 'the partner' : 'chain ' + sides[1]}.`
       : `Chain ${sides[0]} と ${D.pp.chB === '*' ? 'それ以外' : 'Chain ' + sides[1]} の界面${a && a.iface != null ? `（埋没表面積 ${a.total} Å²、界面面積 ${a.iface} Å²）` : ''}には、Chain ${sides[0]} 側の ${k.side[0]} 残基と${D.pp.chB === '*' ? '相手側' : ' Chain ' + sides[1] + ' 側'}の ${k.side[1]} 残基が関わる。`);
+    // short: how many of each type, without listing the pairs
+    if (short) {
+      const n = TORDER.filter(t => t !== 'cont').map(t => [t, uniq(cs.filter(c => c.t === t).map(c => c.a + '|' + c.b)).length]).filter(x => x[1]);
+      if (n.length) out.push(en ? `The residues form ${and(n.map(([t, c]) => `${c} ${c > 1 ? TYPE_EN[t] : TYPE_EN1[t].replace(/^an? /, '')}`))}.` : `${n.map(([t, c]) => `${tjaTxt(t)} ${c}`).join('、')}を形成する。`);
+      return out.join(en ? ' ' : '');
+    }
     for (const t of TORDER.filter(t => t !== 'cont')) {
       const pairs = uniq(cs.filter(c => c.t === t).map(c => `${rName(c.a)}–${rName(c.b)}`));
       if (pairs.length) out.push(en ? `${cap(TYPE_EN[t])}: ${and(pairs)}.` : `${tjaTxt(t)}：${and(pairs)}。`);
@@ -2526,10 +2555,10 @@ function resultsText(en) {
     for (const t of TORDER.filter(t => t !== 'cont')) {
       const by = new Map(); cs.filter(c => c.t === t).forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(...atoms(c)); });
       if (!by.size) continue;
-      const items = [...by].sort((x, y) => order(x[0], y[0])).map(([key, at]) => `${rName(key)}${t !== 'hyd' && at.length ? ` (${uniq(at).join(', ')})` : ''}`);
+      const items = [...by].sort((x, y) => order(x[0], y[0])).map(([key, at]) => `${rName(key)}${!short && t !== 'hyd' && at.length ? ` (${uniq(at).join(', ')})` : ''}`);
       out.push(en ? `${cap(TYPE_EN[t])}: ${and(items)}.` : `${tjaTxt(t)}：${and(items)}。`);
     }
-    if (cs.some(c => c.t !== 'hyd' && c.la)) out.push(Lx('（括弧内はリガンド側の原子）', '(Ligand atoms in parentheses.)'));
+    if (!short && cs.some(c => c.t !== 'hyd' && c.la)) out.push(Lx('（括弧内はリガンド側の原子）', '(Ligand atoms in parentheses.)'));
     return out.join(en ? ' ' : '');
   }
   // nucleic acids: residues reading the bases (by groove) first, then those on the backbone
@@ -2559,7 +2588,7 @@ function resultsText(en) {
     const gs = uniq(b.map(c => c.g).filter(Boolean));
     grp[gs.length === 1 ? gs[0] : 'B'].push(key);
   }
-  const item = key => en ? `${rName(key)} (${phrase(by.get(key))})` : `${rName(key)}（${phrase(by.get(key))}）`;
+  const item = key => short ? rName(key) : en ? `${rName(key)} (${phrase(by.get(key))})` : `${rName(key)}（${phrase(by.get(key))}）`;
   const prot = proteinOf(k.cs, en), na = partnerOf(en).split(' ')[0], out = [];
   out.push(en ? `${prot[0].toUpperCase() + prot.replace(/, ([^,]*)$/, ' and $1').slice(1)} contact${/^chains/.test(prot) ? '' : 's'} the ${na} through ${k.shown} residues, ${k.typed} of which form specific interactions.`
     : `${prot} は ${k.shown} 残基で${na}に接し、そのうち ${k.typed} 残基が特異的な相互作用を形成する。`);
@@ -2567,8 +2596,9 @@ function resultsText(en) {
   if (grp.M.length) out.push(en ? `In the major groove, ${and(grp.M.map(item))} ${v(grp.M)} the bases.` : `主溝側では、${and(grp.M.map(item))}が塩基に接する。`);
   if (grp.m.length) out.push(en ? `In the minor groove, ${and(grp.m.map(item))} ${v(grp.m)} the bases.` : `副溝側では、${and(grp.m.map(item))}が塩基に接する。`);
   if (grp.B.length) out.push(en ? `Other base contacts are made by ${and(grp.B.map(item))}.` : `ほかに、${and(grp.B.map(item))}が塩基に接する。`);
-  // the backbone by interaction type, as a Results section usually puts it
-  if (grp.bb.length) {
+  // the backbone by interaction type, as a Results section usually puts it; the short text gives only the number
+  if (grp.bb.length && short) out.push(en ? `${grp.bb.length} more residue${grp.bb.length > 1 ? 's contact' : ' contacts'} only the sugar–phosphate backbone.` : `ほかの ${grp.bb.length} 残基は糖–リン酸骨格だけに接する。`);
+  else if (grp.bb.length) {
     const tl = TORDER.filter(t => grp.bb.some(key => by.get(key).some(c => c.t === t))).map(t => [t, grp.bb.filter(key => by.get(key).some(c => c.t === t)).map(rName)]);
     out.push(en ? `The sugar–phosphate backbone is held by ${and(tl.map(([t, l]) => `${TYPE_EN[t]} from ${and(l)}`))}.`
       : `糖–リン酸骨格には、${tl.map(([t, l]) => `${and(l)}が${tjaTxt(t)}で`).join('、')}結合する。`);
@@ -2589,6 +2619,8 @@ function infoText() {
   return out.join('\n');
 }
 let infoLang = (() => { try { return localStorage.getItem('shikaplot_infoLang') || 'en'; } catch (e) { return 'en'; } })();
+let infoLen = (() => { try { return localStorage.getItem('shikaplot_infoLen') || 'long'; } catch (e) { return 'long'; } })();
+const infoShort = () => infoLen === 'short';
 let infoDoc = (() => { try { return localStorage.getItem('shikaplot_infoDoc') || 'leg'; } catch (e) { return 'leg'; } })();
 let infoShut = (() => { try { return localStorage.getItem('shikaplot_infoShut') === '1'; } catch (e) { return false; } })();
 function infoUpdate() {
@@ -2620,7 +2652,7 @@ function infoUpdate() {
       ${!S.opt.onlyCont ? `<div class="small">${L('接触だけの残基は描いていません（「相互作用」タブで切り替え）', 'Residues with contacts only are not drawn (switch in the Interactions tab)')}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
       <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
-    <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
+    <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <select id="iLen" title="${L('詳しく：線や印の意味・残基ごとの相手まで書きます。簡潔：字数制限のある雑誌向けに要点だけ（Methods は共通）', 'Detailed: explains the marks and lists each residue\'s partners. Concise: the essentials, for journals with word limits (Methods are the same)')}"><option value="long"${infoLen === 'long' ? ' selected' : ''}>${L('詳しく', 'Detailed')}</option><option value="short"${infoLen === 'short' ? ' selected' : ''}>${L('簡潔', 'Concise')}</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
       <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
       <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
   </div>
@@ -2643,6 +2675,7 @@ $('#info').addEventListener('click', async e => {
 });
 $('#info').addEventListener('change', e => {
   if (e.target.id === 'iDoc') { infoDoc = e.target.value; try { localStorage.setItem('shikaplot_infoDoc', infoDoc); } catch (er) {} return infoUpdate(); }
+  if (e.target.id === 'iLen') { infoLen = e.target.value; try { localStorage.setItem('shikaplot_infoLen', infoLen); } catch (er) {} return infoUpdate(); }
   if (e.target.id !== 'iLang') return; infoLang = e.target.value; try { localStorage.setItem('shikaplot_infoLang', infoLang); } catch (er) {} infoUpdate(); });
 // drag the bar above the pane to change its height (kept in this browser)
 {
