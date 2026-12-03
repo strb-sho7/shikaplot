@@ -32,8 +32,10 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 
 - ShikaMol's "2D interaction diagram" section (Analysis tab) lets the owner pick the partner. `dnaMapData()` (nucleic
   acids) or `ligMapData()` (one ligand copy) in its `index.html` analyses the active structure and writes the result to
-  localStorage `shikamol_dnamap`, then opens `../shikaplot/`. Both pages are on strb-sho7.github.io, so they share
-  localStorage. A `storage` event reloads the map when ShikaMol sends a new analysis.
+  localStorage `shikamol_dnamap:<id>` (newest 30 kept; `shikamol_dnamap_last` names the last), then opens a new tab
+  `../shikaplot/?d=<id>`. Both pages are on strb-sho7.github.io, so they share localStorage. Each tab keeps its own figure
+  (`mapId`, `setMapId`, `boot`); figures made here from a structure or opened from a session are stored the same way
+  (`mapStore`). Without `?d` the last one opens; the old single key `shikamol_dnamap` is still read.
 - A saved JSON (`{shikamolDnaMap: 1, data, layout}`) can be opened with "Open".
 - "構造から作る…" (`#srcBox`, `srcLoad`): a PDB ID or structure file goes to a hidden ShikaMol frame (`../shikamol/?embed=shikaplot`,
   `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which reuses or adds an interface-table row there and returns the data. `D.ana` (row number, title, cut, areas) names

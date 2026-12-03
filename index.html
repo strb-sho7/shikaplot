@@ -2312,8 +2312,8 @@ $('#srcRun').onclick = async () => {
   try {
     const m = await ask({sp: 'analyze', target: $('#srcTarget').value, cut: Math.min(6, Math.max(3, +$('#srcCut').value || 4)),
       with: [...document.querySelectorAll('#srcWith input:checked')].map(x => x.value)});
-    // kept as if ShikaMol had sent it, so a reload shows the same figure
-    try { localStorage.setItem(MAP_KEY, JSON.stringify(m.data)); } catch (e) {}
+    // kept as if ShikaMol had sent it, so a reload of this tab shows the same figure
+    try { setMapId(mapStore(m.data)); } catch (e) {}
     start(m.data, null); srcOpen(false); srcMsg('');
     msg(L(`図を作りました（相互作用 ${m.data.contacts.length} 件）`, `Figure drawn (${m.data.contacts.length} interactions)`));
   } catch (err) { srcMsg(err.message, true); }
@@ -2579,6 +2579,8 @@ async function openFile(f) {
   try {
     const j = JSON.parse(await f.text());
     if (j.shikamolDnaMap) start(j.data, j.layout); else if ((j.nts || j.atoms || j.kind === 'pp') && j.contacts) start(j, null); else throw new Error('format');
+    // stored like a figure sent from ShikaMol, so a reload of this tab opens it again
+    try { setMapId(mapStore(D)); } catch (e) {}
   } catch (err) { msg(L('このファイルは読めませんでした', 'Could not read this file')); }
 }
 $('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手で動かした残基を残して並べ直しました', 'Re-arranged (residues you moved stay)')); };
@@ -2606,7 +2608,8 @@ $('#bClose').onclick = () => {
   if (!confirm(L('いまの図を閉じます。続きから編集したいときは、先に「セッションを保存」で .json に保存してください。閉じてよいですか？',
     'This closes the current figure. To continue editing later, save it first with "Save session" (.json). Close it?'))) return;
   D = S = G = null;
-  try { localStorage.removeItem(MAP_KEY); } catch (e) {}
+  try { if (mapId) { localStorage.removeItem(MAP_KEY + ':' + mapId); if (localStorage.getItem(MAP_KEY + '_last') === mapId) localStorage.removeItem(MAP_KEY + '_last'); } } catch (e) {}
+  setMapId(null);
   $('#map').innerHTML = ''; $('#map').removeAttribute('viewBox'); $('#map').removeAttribute('width'); $('#map').removeAttribute('height');
   $('#side').innerHTML = ''; $('#name').textContent = '';
   setFigOnly(false); infoUpdate();
@@ -2626,15 +2629,39 @@ function emptyPage() {
   $('#empty').innerHTML = L('上の欄に PDB ID を入れるか構造ファイルを選ぶ（ページにドロップしても可）と、相手を選んで図を作れます。<br><a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a> の「解析」タブの「2D 相互作用図」から送ることもできます。保存したセッション（.json）は「セッションを開く」で続きから編集できます。',
     'Enter a PDB ID above or choose a structure file (or drop it on the page), then pick the partner and draw.<br>The figure can also be sent from the "2D interaction diagram" section in the Analysis tab of <a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a>. A saved session (.json) opens with "Open session".');
 }
-function boot() {
-  let data = null;
-  try { data = JSON.parse(localStorage.getItem(MAP_KEY) || 'null'); } catch (e) {}
-  if (data && (data.nts || data.atoms || data.kind === 'pp')) return start(data, null);
-  emptyPage();
+/* every figure ShikaMol sends has a key of its own (shikamol_dnamap:<id>) and opens in a new tab as ?d=<id>, so a tab
+   keeps its figure while others are sent (for comparing). Without ?d the page opens the last one sent. ShikaMol keeps
+   the newest 30; the same store is used for figures made here from a structure */
+let mapId = null;
+function setMapId(id) {
+  mapId = id;
+  try { const u = new URL(location.href); if (id) u.searchParams.set('d', id); else u.searchParams.delete('d'); history.replaceState(null, '', u); } catch (e) {}
 }
-// a new analysis from ShikaMol while this page is open
+function mapStore(data) {
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), txt = JSON.stringify(data);
+  const ours = () => Object.keys(localStorage).filter(k => k.startsWith(MAP_KEY + ':')).sort();
+  ours().slice(0, -29).forEach(k => localStorage.removeItem(k));
+  for (;;) {
+    try { localStorage.setItem(MAP_KEY + ':' + id, txt); break; }
+    catch (e) { const o = ours(); if (!o.length) throw e; localStorage.removeItem(o[0]); }
+  }
+  localStorage.setItem(MAP_KEY + '_last', id);
+  return id;
+}
+function boot() {
+  let data = null, id = null, asked = null;
+  try {
+    asked = new URLSearchParams(location.search).get('d');
+    id = asked || localStorage.getItem(MAP_KEY + '_last');
+    if (id) data = JSON.parse(localStorage.getItem(MAP_KEY + ':' + id) || 'null');
+    if (!data && !asked) { data = JSON.parse(localStorage.getItem(MAP_KEY) || 'null'); id = null; }   // the single slot used before
+  } catch (e) {}
+  if (data && (data.nts || data.atoms || data.kind === 'pp')) { setMapId(id); return start(data, null); }
+  setMapId(null);
+  emptyPage();
+  if (asked) msg(L('この図のデータはもうブラウザに残っていません（続きを編集するには「セッションを保存」で保存しておきます）', 'The data of this figure is no longer kept in this browser (save a session to keep it)'));
+}
 window.addEventListener('storage', e => { if (e.key === 'pdv_lang' && e.newValue && (e.newValue === 'en') !== EN) setLang(e.newValue); });
-window.addEventListener('storage', e => { if (e.key === MAP_KEY && e.newValue) { try { start(JSON.parse(e.newValue), null); msg(L('新しい解析結果を読み込みました', 'New analysis loaded')); } catch (err) {} } });
 boot();
 }
 </script>
