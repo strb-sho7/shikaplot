@@ -20,7 +20,7 @@ ShikaPlot is a companion to the molecular viewer [ShikaMol](https://github.com/s
 
 1. Open a structure in [ShikaMol](https://strb-sho7.github.io/shikamol/).
 2. In the Analysis tab, under "2D interaction diagram (ShikaPlot)", choose the partner (the nucleic acids, or one ligand copy such as ATP A501) and the contact distance, and press "Draw in ShikaPlot". ShikaPlot opens in a new tab with the result, a new tab for each figure sent, so earlier ones stay open for comparison (a reload keeps the tab's figure; the browser keeps the last 30 figures sent). Protein–protein interfaces (between chains, or with a symmetry copy) are sent with "Draw in ShikaPlot" on each row of the "Chain interactions and interface area" table at the bottom.
-3. Choose a layout, arrange the labels and save as SVG or PNG. "Save session" keeps everything as .json, to open again later (or drop it on the page).
+3. Choose a layout, arrange the labels and save as SVG, PNG or PowerPoint. "Save session" keeps everything as .json, to open again later (or drop it on the page).
 
 The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages are on strb-sho7.github.io); neither structure files nor results are uploaded (a PDB ID is fetched from RCSB).
 
@@ -45,7 +45,7 @@ The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages
 - Interaction lines can run over the nucleic acid (the default, so lines crossing it stay visible) or under it.
 - Colour palettes as in ShikaMol (ShikaMol default, Okabe–Ito, pastel, grey) for the protein chains (or ShikaMol's own colours) and the DNA strands; single colours can still be picked.
 - Sessions: "Save session" writes the analysis with the layout and settings as .json; "Open session" or dropping the file on the page continues from there.
-- Save as SVG (editable in Illustrator, Inkscape or PowerPoint; the DNA, each interaction type, each chain's residues and the legends are named groups) or PNG (4×), or as JSON to continue later. Each save asks for the file name (Chrome and Edge open the save dialog, where the folder can be chosen too). Everything stays in the browser
+- Save as SVG (editable in Illustrator, Inkscape or PowerPoint; the DNA, each interaction type, each chain's residues and the legends are named groups) or PNG (4×), or PowerPoint (.pptx: lines, boxes and text boxes as PowerPoint shapes in the same named groups, editable on the slide without "Convert to shape"; one SVG unit is one point, so font sizes stay; the white outlines behind names are left out), or as JSON to continue later. Each save asks for the file name (Chrome and Edge open the save dialog, where the folder can be chosen too). Everything stays in the browser
 
 ## Planned
 

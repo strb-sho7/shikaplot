@@ -112,6 +112,7 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
   <button id="bSave" data-t="セッションを保存|Save session" data-tt="解析結果と図の配置・設定を .json に保存します。「セッションを開く」かページへのドロップで続きから編集できます|Saves the analysis with the layout and settings as .json; open it again (or drop it on the page) to continue">セッションを保存</button>
   <button id="bOpen" data-t="セッションを開く|Open session" data-tt="保存したセッション（.json）を開きます。ページにドロップしても開けます|Opens a saved session (.json); dropping it on the page works too">セッションを開く</button>
   <button id="bPng" data-t="PNG 保存|Save PNG">PNG 保存</button>
+  <button id="bPptx" data-t="PowerPoint 保存|Save PowerPoint" data-tt="図形と文字のまま PowerPoint（.pptx）に保存します。「図形に変換」なしで、線・枠・文字をそのまま編集できます|Saves the figure as PowerPoint shapes and text boxes (.pptx), editable without converting">PowerPoint 保存</button>
   <button id="bSvg" class="pri" data-t="SVG 保存|Save SVG">SVG 保存</button>
   <button id="bClose" data-t="セッションを閉じる|Close session" data-tt="いまの図を閉じて、最初の画面に戻ります（確認が出ます）|Closes the current figure and goes back to the start page (asks first)">セッションを閉じる</button>
   <select id="lang" data-tt="表示の言語（ShikaMol と共通）|Interface language (shared with ShikaMol)"><option value="ja">日本語</option><option value="en">English</option></select>
@@ -2729,7 +2730,7 @@ function svgText() {
 }
 // asks for the file name before saving: the browser's own save dialog where there is one (folder and name), else a
 // simple prompt. The dialog must open within the click, so the content is made after it (a PNG takes a moment)
-const SAVE_TYPES = {svg: ['image/svg+xml', 'SVG'], png: ['image/png', 'PNG'], json: ['application/json', 'JSON']};
+const SAVE_TYPES = {svg: ['image/svg+xml', 'SVG'], png: ['image/png', 'PNG'], json: ['application/json', 'JSON'], pptx: ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'PowerPoint']};
 async function saveAs(ext, make, done) {
   const [mime, desc] = SAVE_TYPES[ext];
   if (window.showSaveFilePicker && window.top === window) {
@@ -2761,7 +2762,222 @@ function pngBlob() {
     img.src = url;
   });
 }
+/* ---------- PowerPoint ----------
+   The drawing as native PowerPoint shapes (lines, boxes, text boxes in named groups), so it can be edited on a slide
+   without "Convert to shape". One SVG unit is one point, so font sizes stay as set. Written by hand into a stored
+   (uncompressed) zip: no library needed */
+const PPT_EMU = 12700;
+function crc32(b) {
+  let t = crc32.t; if (!t) { t = crc32.t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } }
+  let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = t[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0;
+}
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], cen = []; let off = 0;
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), db = enc.encode(text), crc = crc32(db);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint32(14, crc, true);
+    h.setUint32(18, db.length, true); h.setUint32(22, db.length, true); h.setUint16(26, nb.length, true);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint32(16, crc, true);
+    c.setUint32(20, db.length, true); c.setUint32(24, db.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    parts.push(h, nb, db); cen.push(c, nb); off += 30 + nb.length + db.length;
+  }
+  const size = cen.reduce((s, x) => s + x.byteLength, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return new Blob([...parts, ...cen, e], {type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation'});
+}
+const xmlEsc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+// "rgb(r, g, b)" / "rgba(…)" from getComputedStyle → [hex, alpha]
+function pptColor(v) {
+  const m = /rgba?\(([^)]+)\)/.exec(v || ''); if (!m) return null;
+  const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+  if (p.length > 3 && p[3] === 0) return null;
+  return [p.slice(0, 3).map(x => Math.round(x).toString(16).padStart(2, '0')).join('').toUpperCase(), p.length > 3 ? p[3] : 1];
+}
+const pptFill = (c, a) => c ? `<a:solidFill><a:srgbClr val="${c[0]}">${c[1] * a < 0.999 ? `<a:alpha val="${Math.round(c[1] * a * 100000)}"/>` : ''}</a:srgbClr></a:solidFill>` : '<a:noFill/>';
+// an SVG path as absolute segments: M, L, C (cubic), Q, Z; arcs become cubics
+function pathSegs(d) {
+  const tok = d.match(/[a-zA-Z]|-?(?:\d*\.\d+|\d+\.?)(?:e[-+]?\d+)?/gi) || [], out = [];
+  let i = 0, cmd = '', x = 0, y = 0, sx = 0, sy = 0, lc = null, lq = null;
+  const num = () => +tok[i++];
+  while (i < tok.length) {
+    if (/[a-z]/i.test(tok[i])) cmd = tok[i++];
+    const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase(), ox = rel ? x : 0, oy = rel ? y : 0;
+    if (C === 'Z') { out.push(['Z']); x = sx; y = sy; lc = lq = null; continue; }
+    if (C === 'M') { x = ox + num(); y = oy + num(); sx = x; sy = y; out.push(['M', x, y]); cmd = rel ? 'l' : 'L'; lc = lq = null; continue; }
+    if (C === 'L') { x = ox + num(); y = oy + num(); out.push(['L', x, y]); lc = lq = null; continue; }
+    if (C === 'H') { x = ox + num(); out.push(['L', x, y]); lc = lq = null; continue; }
+    if (C === 'V') { y = oy + num(); out.push(['L', x, y]); lc = lq = null; continue; }
+    if (C === 'C' || C === 'S') {
+      let x1, y1; if (C === 'C') { x1 = ox + num(); y1 = oy + num(); } else [x1, y1] = lc ? [2 * x - lc[0], 2 * y - lc[1]] : [x, y];
+      const x2 = ox + num(), y2 = oy + num(); x = ox + num(); y = oy + num();
+      out.push(['C', x1, y1, x2, y2, x, y]); lc = [x2, y2]; lq = null; continue;
+    }
+    if (C === 'Q' || C === 'T') {
+      let x1, y1; if (C === 'Q') { x1 = ox + num(); y1 = oy + num(); } else [x1, y1] = lq ? [2 * x - lq[0], 2 * y - lq[1]] : [x, y];
+      x = ox + num(); y = oy + num(); out.push(['Q', x1, y1, x, y]); lq = [x1, y1]; lc = null; continue;
+    }
+    if (C === 'A') {
+      let rx = Math.abs(num()), ry = Math.abs(num()); const phi = num() * Math.PI / 180, fa = num(), fs = num(), x2 = ox + num(), y2 = oy + num();
+      out.push(...arcCubics(x, y, rx, ry, phi, fa, fs, x2, y2)); x = x2; y = y2; lc = lq = null; continue;
+    }
+    i++; // unknown: skip a token rather than loop forever
+  }
+  return out;
+}
+// endpoint arc → centre form → cubic Béziers of at most 90° each (SVG implementation notes, appendix B.2.4)
+function arcCubics(x1, y1, rx, ry, phi, fa, fs, x2, y2) {
+  if (!rx || !ry) return [['L', x2, y2]];
+  const cp = Math.cos(phi), sp = Math.sin(phi), dx = (x1 - x2) / 2, dy = (y1 - y2) / 2;
+  const x1p = cp * dx + sp * dy, y1p = -sp * dx + cp * dy;
+  const lam = x1p * x1p / (rx * rx) + y1p * y1p / (ry * ry); if (lam > 1) { rx *= Math.sqrt(lam); ry *= Math.sqrt(lam); }
+  const num = rx * rx * ry * ry - rx * rx * y1p * y1p - ry * ry * x1p * x1p, den = rx * rx * y1p * y1p + ry * ry * x1p * x1p;
+  const co = (fa === fs ? -1 : 1) * Math.sqrt(Math.max(0, num / den));
+  const cxp = co * rx * y1p / ry, cyp = -co * ry * x1p / rx, cx = cp * cxp - sp * cyp + (x1 + x2) / 2, cy = sp * cxp + cp * cyp + (y1 + y2) / 2;
+  const ang = (ux, uy, vx, vy) => Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+  const t1 = ang(1, 0, (x1p - cxp) / rx, (y1p - cyp) / ry);
+  let dt = ang((x1p - cxp) / rx, (y1p - cyp) / ry, (-x1p - cxp) / rx, (-y1p - cyp) / ry);
+  if (!fs && dt > 0) dt -= 2 * Math.PI; else if (fs && dt < 0) dt += 2 * Math.PI;
+  const n = Math.ceil(Math.abs(dt) / (Math.PI / 2) - 1e-9) || 1, h = dt / n, k = 4 / 3 * Math.tan(h / 4), out = [];
+  const pt = t => [cx + rx * Math.cos(t) * cp - ry * Math.sin(t) * sp, cy + rx * Math.cos(t) * sp + ry * Math.sin(t) * cp];
+  const dv = t => [-rx * Math.sin(t) * cp - ry * Math.cos(t) * sp, -rx * Math.sin(t) * sp + ry * Math.cos(t) * cp];
+  for (let j = 0; j < n; j++) {
+    const a = t1 + j * h, b = a + h, p0 = pt(a), p1 = pt(b), d0 = dv(a), d1 = dv(b);
+    out.push(['C', p0[0] + k * d0[0], p0[1] + k * d0[1], p1[0] - k * d1[0], p1[1] - k * d1[1], p1[0], p1[1]]);
+  }
+  return out;
+}
+function pptxBlob() {
+  const svg = $('#map'), vb = svg.getAttribute('viewBox').split(' ').map(Number), inv = svg.getScreenCTM().inverse();
+  const E = v => Math.round(v * PPT_EMU);
+  let nid = 2;
+  // element → figure coordinates (points from the top left of the exported area)
+  const mtx = e => { const m = inv.multiply(e.getScreenCTM()); return new DOMMatrix([m.a, m.b, m.c, m.d, m.e - vb[0], m.f - vb[1]]); };
+  const P = (m, x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
+  const skip = e => e.tagName === 'title' || e.classList.contains('hl') || e.classList.contains('halo')
+    || (e.tagName === 'rect' && e.getAttribute('fill') === 'transparent') || getComputedStyle(e).display === 'none';
+  const opa = e => { let a = 1; for (let n = e; n && n !== svg; n = n.parentNode) a *= +getComputedStyle(n).opacity; return a; };
+  const nm = (e, d) => xmlEsc(e.id || e.getAttribute('data-name') || e.getAttribute('class') || d);
+  const lnXml = (cs, sc, a) => {
+    const c = pptColor(cs.stroke), w = parseFloat(cs.strokeWidth) * sc;
+    if (!c || !(w > 0)) return '<a:ln><a:noFill/></a:ln>';
+    const da = cs.strokeDasharray && cs.strokeDasharray !== 'none' ? cs.strokeDasharray.split(/[ ,]+/).map(parseFloat).filter(x => x >= 0) : [];
+    const ds = da.length ? (da.length % 2 ? da.concat(da) : da) : [];
+    const dash = ds.length ? `<a:custDash>${ds.reduce((s, v, i) => i % 2 ? s : s + `<a:ds d="${Math.max(1, Math.round(v * sc / w * 100000))}" sp="${Math.max(1, Math.round(ds[i + 1] * sc / w * 100000))}"/>`, '')}</a:custDash>` : '';
+    const cap = {round: 'rnd', square: 'sq'}[cs.strokeLinecap] || 'flat', join = {round: '<a:round/>', bevel: '<a:bevel/>'}[cs.strokeLinejoin] || '<a:miter lim="800000"/>';
+    return `<a:ln w="${E(w)}" cap="${cap}">${pptFill(c, a * +cs.strokeOpacity)}${dash}${join}</a:ln>`;
+  };
+  const sp = (name, xfrm, geom, cs, sc, a, noFill) => `<p:sp><p:nvSpPr><p:cNvPr id="${nid++}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm}${geom}${noFill ? '<a:noFill/>' : pptFill(pptColor(cs.fill), a * +cs.fillOpacity)}${lnXml(cs, sc, a)}</p:spPr></p:sp>`;
+  const box = (x, y, w, h, rot) => `<a:xfrm${rot ? ` rot="${Math.round(rot * 60000)}"` : ''}><a:off x="${E(x)}" y="${E(y)}"/><a:ext cx="${Math.max(1, E(w))}" cy="${Math.max(1, E(h))}"/></a:xfrm>`;
+  // a shape from absolute segments (already in figure coordinates)
+  const custom = (e, segs, cs, sc, a, open) => {
+    const pts = segs.flatMap(s => { const r = []; for (let i = 1; i < s.length; i += 2) r.push([s[i], s[i + 1]]); return r; });
+    if (!pts.length) return null;
+    const x0 = Math.min(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), x1 = Math.max(...pts.map(p => p[0])), y1 = Math.max(...pts.map(p => p[1]));
+    const w = Math.max(1, E(x1 - x0)), h = Math.max(1, E(y1 - y0)), q = (x, y) => `<a:pt x="${E(x - x0)}" y="${E(y - y0)}"/>`;
+    const body = segs.map(s => s[0] === 'M' ? `<a:moveTo>${q(s[1], s[2])}</a:moveTo>` : s[0] === 'L' ? `<a:lnTo>${q(s[1], s[2])}</a:lnTo>`
+      : s[0] === 'C' ? `<a:cubicBezTo>${q(s[1], s[2])}${q(s[3], s[4])}${q(s[5], s[6])}</a:cubicBezTo>` : s[0] === 'Q' ? `<a:quadBezTo>${q(s[1], s[2])}${q(s[3], s[4])}</a:quadBezTo>` : '<a:close/>').join('');
+    const noFill = open || !pptColor(cs.fill);
+    const geom = `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst><a:path w="${w}" h="${h}"${noFill ? ' fill="none"' : ''}>${body}</a:path></a:pathLst></a:custGeom>`;
+    return {xml: sp(nm(e, e.tagName), `<a:xfrm><a:off x="${E(x0)}" y="${E(y0)}"/><a:ext cx="${w}" cy="${h}"/></a:xfrm>`, geom, cs, sc, a, noFill), bb: [x0, y0, x1, y1]};
+  };
+  const text = (e, m, cs, sc, a) => {
+    const bb = e.getBBox(); if (!bb.width) return null;
+    const base = parseFloat(cs.fontSize), runs = []; let dy = 0;
+    const run = (node, s) => {
+      const t = node.textContent; if (!t) return;
+      const bl = Math.round(-dy / base * 100000);
+      // PowerPoint draws raised or lowered text smaller by itself (about two thirds), so give it the size before that
+      const c = pptColor(s.fill), fs = (bl ? Math.min(base, parseFloat(s.fontSize) / 0.7) : parseFloat(s.fontSize)) * sc;
+      const lead = node.nodeType === 1 && parseFloat(node.getAttribute('dx') || 0) > base * 0.15 && !/^\s/.test(t) ? ' ' : '';
+      runs.push(`<a:r><a:rPr lang="${/[　-鿿]/.test(t) ? 'ja-JP' : 'en-US'}" sz="${Math.max(100, Math.round(fs * 100))}"${+s.fontWeight >= 600 || s.fontWeight === 'bold' ? ' b="1"' : ''}${s.fontStyle === 'italic' ? ' i="1"' : ''}${bl ? ` baseline="${bl}"` : ''} dirty="0">${pptFill(c, a * +s.fillOpacity)}<a:latin typeface="Arial"/><a:ea typeface="Yu Gothic"/><a:cs typeface="Arial"/></a:rPr><a:t>${xmlEsc(lead + t)}</a:t></a:r>`);
+    };
+    for (const n of e.childNodes) {
+      if (n.nodeType === 3) run(n, cs);
+      else if (n.tagName === 'tspan') { dy += parseFloat(n.getAttribute('dy') || 0); run(n, getComputedStyle(n)); }
+    }
+    if (!runs.length) return null;
+    // the box is the text's bounding box, turned about its centre as the text is turned
+    const c = P(m, bb.x + bb.width / 2, bb.y + bb.height / 2), w = bb.width * sc, h = bb.height * sc, rot = Math.atan2(m.b, m.a) * 180 / Math.PI;
+    const al = {middle: 'ctr', end: 'r'}[cs.textAnchor] || 'l', r = (rot + 360) % 360;
+    const half = Math.abs(Math.cos(rot * Math.PI / 180)) * w / 2 + Math.abs(Math.sin(rot * Math.PI / 180)) * h / 2, halfY = Math.abs(Math.sin(rot * Math.PI / 180)) * w / 2 + Math.abs(Math.cos(rot * Math.PI / 180)) * h / 2;
+    const xml = `<p:sp><p:nvSpPr><p:cNvPr id="${nid++}" name="${nm(e, 'text')}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${box(c[0] - w / 2, c[1] - h / 2, w, h, r)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>`
+      + `<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/><a:p><a:pPr algn="${al}"/>${runs.join('')}</a:p></p:txBody></p:sp>`;
+    return {xml, bb: [c[0] - half, c[1] - halfY, c[0] + half, c[1] + halfY]};
+  };
+  const leaf = e => {
+    const m = mtx(e), cs = getComputedStyle(e), sc = Math.hypot(m.a, m.b), a = opa(e), turned = Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6;
+    const g = n => parseFloat(e.getAttribute(n) || 0);
+    if (e.tagName === 'text') return text(e, m, cs, sc, a);
+    if (e.tagName === 'rect') {
+      const x = g('x'), y = g('y'), w = g('width'), h = g('height'), rx = Math.min(g('rx') || g('ry'), w / 2, h / 2);
+      if (!turned && !rx) { const p = P(m, x, y); return {xml: sp(nm(e, 'rect'), box(p[0], p[1], w * sc, h * sc), '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>', cs, sc, a), bb: [p[0], p[1], p[0] + w * sc, p[1] + h * sc]}; }
+      if (!turned) { const p = P(m, x, y); return {xml: sp(nm(e, 'rect'), box(p[0], p[1], w * sc, h * sc), `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(rx / Math.min(w, h) * 100000)}"/></a:avLst></a:prstGeom>`, cs, sc, a), bb: [p[0], p[1], p[0] + w * sc, p[1] + h * sc]}; }
+      const q = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([u, v]) => P(m, u, v));
+      return custom(e, [['M', ...q[0]], ['L', ...q[1]], ['L', ...q[2]], ['L', ...q[3]], ['Z']], cs, sc, a);
+    }
+    if (e.tagName === 'circle' || e.tagName === 'ellipse') {
+      const c = P(m, g('cx'), g('cy')), rx = (e.tagName === 'circle' ? g('r') : g('rx')) * sc, ry = (e.tagName === 'circle' ? g('r') : g('ry')) * sc;
+      return {xml: sp(nm(e, e.tagName), box(c[0] - rx, c[1] - ry, 2 * rx, 2 * ry), '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>', cs, sc, a), bb: [c[0] - rx, c[1] - ry, c[0] + rx, c[1] + ry]};
+    }
+    if (e.tagName === 'line') return custom(e, [['M', ...P(m, g('x1'), g('y1'))], ['L', ...P(m, g('x2'), g('y2'))]], cs, sc, a, true);
+    if (e.tagName === 'polyline' || e.tagName === 'polygon') {
+      const n = (e.getAttribute('points') || '').trim().split(/[\s,]+/).map(Number), segs = [];
+      for (let i = 0; i + 1 < n.length; i += 2) segs.push([i ? 'L' : 'M', ...P(m, n[i], n[i + 1])]);
+      if (e.tagName === 'polygon') segs.push(['Z']);
+      return custom(e, segs, cs, sc, a, e.tagName === 'polyline');
+    }
+    if (e.tagName === 'path') {
+      const segs = pathSegs(e.getAttribute('d') || '').map(s => { if (s[0] === 'Z') return s; const r = [s[0]]; for (let i = 1; i < s.length; i += 2) r.push(...P(m, s[i], s[i + 1])); return r; });
+      return custom(e, segs, cs, sc, a, !segs.some(s => s[0] === 'Z') && !pptColor(cs.fill));
+    }
+    return null;
+  };
+  // groups stay groups (named after the SVG group), so a residue's box and name move together on the slide
+  const walk = e => {
+    if (skip(e)) return null;
+    if (e.tagName !== 'g' && e.tagName !== 'svg') return leaf(e);
+    const kids = [...e.children].map(walk).filter(Boolean);
+    if (!kids.length) return null;
+    if (kids.length === 1 && !e.id) return kids[0];
+    const bb = [Math.min(...kids.map(k => k.bb[0])), Math.min(...kids.map(k => k.bb[1])), Math.max(...kids.map(k => k.bb[2])), Math.max(...kids.map(k => k.bb[3]))];
+    const o = `<a:off x="${E(bb[0])}" y="${E(bb[1])}"/><a:ext cx="${Math.max(1, E(bb[2] - bb[0]))}" cy="${Math.max(1, E(bb[3] - bb[1]))}"/>`;
+    return {xml: `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${nid++}" name="${nm(e, 'group')}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${o}${o.replace('<a:off', '<a:chOff').replace('<a:ext', '<a:chExt')}</a:xfrm></p:grpSpPr>${kids.map(k => k.xml).join('')}</p:grpSp>`, bb};
+  };
+  const hl = [...svg.querySelectorAll('.hl')]; hl.forEach(h => h.style.display = 'none');
+  let body; try { body = [...svg.children].map(walk).filter(Boolean).map(k => k.xml).join(''); } finally { hl.forEach(h => h.style.display = ''); }
+  const W = Math.min(51206400, Math.max(914400, E(vb[2]))), H = Math.min(51206400, Math.max(914400, E(vb[3])));
+  const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const rels = l => `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${l.map(([id, t, to]) => `<Relationship Id="${id}" Type="${R}/${t}" Target="${to}"/>`).join('')}</Relationships>`;
+  const tree = s => `<p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:effectLst/></p:bgPr></p:bg><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${s}</p:spTree></p:cSld>`;
+  const clr = (n, v) => `<a:${n}><a:srgbClr val="${v}"/></a:${n}>`;
+  const theme = `${X}<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="ShikaPlot"><a:themeElements><a:clrScheme name="ShikaPlot">${clr('dk1', '000000')}${clr('lt1', 'FFFFFF')}${clr('dk2', '1F2937')}${clr('lt2', 'F3F4F6')}${clr('accent1', '0072B2')}${clr('accent2', 'E69F00')}${clr('accent3', '009E73')}${clr('accent4', 'CC79A7')}${clr('accent5', '56B4E9')}${clr('accent6', 'D55E00')}${clr('hlink', '0563C1')}${clr('folHlink', '954F72')}</a:clrScheme>`
+    + `<a:fontScheme name="ShikaPlot"><a:majorFont><a:latin typeface="Arial"/><a:ea typeface="Yu Gothic"/><a:cs typeface="Arial"/></a:majorFont><a:minorFont><a:latin typeface="Arial"/><a:ea typeface="Yu Gothic"/><a:cs typeface="Arial"/></a:minorFont></a:fontScheme>`
+    + `<a:fmtScheme name="ShikaPlot"><a:fillStyleLst>${'<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'.repeat(3)}</a:fillStyleLst><a:lnStyleLst>${[6350, 12700, 19050].map(w => `<a:ln w="${w}"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln>`).join('')}</a:lnStyleLst><a:effectStyleLst>${'<a:effectStyle><a:effectLst/></a:effectStyle>'.repeat(3)}</a:effectStyleLst><a:bgFillStyleLst>${'<a:solidFill><a:schemeClr val="phClr"/></a:solidFill>'.repeat(3)}</a:bgFillStyleLst></a:fmtScheme></a:themeElements></a:theme>`;
+  const CT = 'application/vnd.openxmlformats-officedocument.presentationml';
+  return zipStore([
+    ['[Content_Types].xml', `${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>`
+      + `<Override PartName="/ppt/presentation.xml" ContentType="${CT}.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="${CT}.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="${CT}.slideLayout+xml"/>`
+      + `<Override PartName="/ppt/slides/slide1.xml" ContentType="${CT}.slide+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`
+      + `<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/><Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/></Types>`],
+    ['_rels/.rels', `${X}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${R}/officeDocument" Target="ppt/presentation.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/><Relationship Id="rId3" Type="${R}/extended-properties" Target="docProps/app.xml"/></Relationships>`],
+    ['docProps/core.xml', `${X}<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${xmlEsc(stem())}</dc:title><dc:creator>ShikaPlot</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().replace(/\.\d+Z$/, 'Z')}</dcterms:created></cp:coreProperties>`],
+    ['docProps/app.xml', `${X}<Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Application>ShikaPlot</Application><Slides>1</Slides></Properties>`],
+    ['ppt/presentation.xml', `${X}<p:presentation ${NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="${W}" cy="${H}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`],
+    ['ppt/_rels/presentation.xml.rels', rels([['rId1', 'slideMaster', 'slideMasters/slideMaster1.xml'], ['rId2', 'slide', 'slides/slide1.xml'], ['rId3', 'theme', 'theme/theme1.xml']])],
+    ['ppt/slideMasters/slideMaster1.xml', `${X}<p:sldMaster ${NS}>${tree('')}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`],
+    ['ppt/slideMasters/_rels/slideMaster1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'], ['rId2', 'theme', '../theme/theme1.xml']])],
+    ['ppt/slideLayouts/slideLayout1.xml', `${X}<p:sldLayout ${NS} type="blank" preserve="1">${tree('').replace('<p:cSld>', '<p:cSld name="Blank">')}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`],
+    ['ppt/slideLayouts/_rels/slideLayout1.xml.rels', rels([['rId1', 'slideMaster', '../slideMasters/slideMaster1.xml']])],
+    ['ppt/slides/slide1.xml', `${X}<p:sld ${NS}>${tree(body)}<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`],
+    ['ppt/slides/_rels/slide1.xml.rels', rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']])],
+    ['ppt/theme/theme1.xml', theme],
+  ]);
+}
 $('#bSvg').onclick = () => { if (D) saveAs('svg', () => new Blob([svgText()], {type: 'image/svg+xml'}), n => msg(L(`SVG を保存しました（${n}）`, `SVG saved (${n})`))); };
+$('#bPptx').onclick = () => { if (D) saveAs('pptx', async () => pptxBlob(), n => msg(L(`PowerPoint で保存しました（${n}）`, `PowerPoint saved (${n})`))); };
 $('#bPng').onclick = () => { if (D) saveAs('png', pngBlob, n => msg(L(`PNG を保存しました（${n}）`, `PNG saved (${n})`))); };
 $('#bSave').onclick = () => { if (D) saveAs('json', () => new Blob([JSON.stringify({shikamolDnaMap: 1, data: D, layout: S})], {type: 'application/json'}), n => msg(L(`セッションを保存しました（${n}）`, `Session saved (${n})`))); };
 $('#bOpen').onclick = () => $('#file').click();

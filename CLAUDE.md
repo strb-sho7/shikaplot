@@ -106,6 +106,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   one bar line per column (`ppSse`).
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
+- Saving: `saveAs(ext, make, done)` (save dialog or prompt for the name). PowerPoint: `pptxBlob()` walks the live `#map` (positions from
+  `getScreenCTM`, styles from `getComputedStyle`), groups stay `p:grpSp` named after the SVG id/class, paths through `pathSegs`/`arcCubics`;
+  written with `zipStore` (stored zip, `crc32`). Halo copies (`.halo`), `.hl` and transparent rects are skipped.
 
 ## Testing
 
