@@ -36,7 +36,8 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   localStorage. A `storage` event reloads the map when ShikaMol sends a new analysis.
 - A saved JSON (`{shikamolDnaMap: 1, data, layout}`) can be opened with "Open".
 - "構造から作る…" (`#srcBox`, `srcLoad`): a PDB ID or structure file goes to a hidden ShikaMol frame (`../shikamol/?embed=shikaplot`,
-  `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which runs its own `mapBuild()` and returns the data.
+  `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which reuses or adds an interface-table row there and returns the data. `D.ana` (row number, title, cut, areas) names
+  that ShikaMol analysis; `anaNote()` shows it in the panel footer. `#srcCut` is ShikaMol's shared contact criterion (localStorage `pdv_crit2`, key `cont`, default 4.0 Å, 3–6).
   "3D を ShikaMol で見る" opens ShikaMol in a tab (`?pdb=` or the file handed over at `#shikaplot-open-structure`).
 - Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`

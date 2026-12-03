@@ -98,8 +98,8 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
     </div>
     <div id="srcPick2" hidden>
       <div class="r"><span class="l" data-t="相手|Partner">相手</span><select id="srcTarget"></select></div>
-      <div class="r"><span class="l" data-t="距離|Distance">距離</span><input type="number" id="srcCut" min="3" max="8" step="0.5" value="5" style="width:4.5em"> Å
-        <span class="small" data-t="この距離以内の残基を図に入れます|residues within this distance are drawn">この距離以内の残基を図に入れます</span></div>
+      <div class="r"><span class="l" data-t="距離|Distance">距離</span><input type="number" id="srcCut" min="3" max="6" step="0.1" value="4.0" style="width:4.5em"> Å
+        <span class="small" data-t="「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance for &quot;other contacts&quot;. It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
       <div class="r" id="srcWithRow" hidden><span class="l" data-t="一緒に描く|Draw with">一緒に描く</span><div id="srcWith"></div></div>
       <div class="r"><span class="l"></span><button id="srcRun" class="pri" data-t="図を作る|Draw">図を作る</button>
         <button id="src3d" data-t="3D を ShikaMol で見る|View in 3D (ShikaMol)" data-tt="この構造を ShikaMol の新しいタブで開きます|Opens this structure in ShikaMol in a new tab">3D を ShikaMol で見る</button></div>
@@ -1840,7 +1840,7 @@ function panel() {
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
-`) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>`;
+`) + `  <div class="small" style="margin-top:8px">${esc(D.name)} · ${L('解析', 'analysed')} ${esc(new Date(D.made).toLocaleString())}</div>` + anaNote();
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
@@ -2081,17 +2081,24 @@ async function srcLoad(what) {
 async function srcWithFill() {
   const t = $('#srcTarget').value, row = $('#srcWithRow');
   if (!t || t === 'nuc') { row.hidden = true; return; }
-  const m = await ask({sp: 'with', target: t, cut: +$('#srcCut').value || 5});
+  const m = await ask({sp: 'with', target: t, cut: Math.min(6, Math.max(3, +$('#srcCut').value || 4))});
   $('#srcWith').innerHTML = m.list.map(([v, n]) => `<label><input type="checkbox" value="${esc(v)}"> ${esc(n)}</label>`).join('');
   row.hidden = !m.list.length;
 }
 $('#srcTarget').onchange = () => srcWithFill().catch(err => srcMsg(err.message, true));
+// the distance is ShikaMol's shared criterion (localStorage pdv_crit2, key cont): show its current value
+function srcCutRead() {
+  let v = 4; try { v = +(JSON.parse(localStorage.getItem('pdv_crit2') || '{}').cont) || 4; } catch (e) {}
+  $('#srcCut').value = Math.min(6, Math.max(3, v)).toFixed(1);
+}
+srcCutRead();
+window.addEventListener('storage', ev => { if (ev.key === 'pdv_crit2') srcCutRead(); });
 $('#srcCut').onchange = () => srcWithFill().catch(err => srcMsg(err.message, true));
 $('#srcRun').onclick = async () => {
   if (srcBusy) return;
   srcBusy = true; srcMsg(L('解析中…', 'Analysing…'));
   try {
-    const m = await ask({sp: 'analyze', target: $('#srcTarget').value, cut: Math.min(8, Math.max(3, +$('#srcCut').value || 5)),
+    const m = await ask({sp: 'analyze', target: $('#srcTarget').value, cut: Math.min(6, Math.max(3, +$('#srcCut').value || 4)),
       with: [...document.querySelectorAll('#srcWith input:checked')].map(x => x.value)});
     // kept as if ShikaMol had sent it, so a reload shows the same figure
     try { localStorage.setItem(MAP_KEY, JSON.stringify(m.data)); } catch (e) {}
@@ -2174,6 +2181,17 @@ function start(data, layout) {
   $('#empty').style.display = 'none';
   if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else buildLadder();
   panel(); draw(); saveLayout();
+}
+// where the figure's data came from: the row of ShikaMol's interface table it was drawn from, so figure and table can be
+// matched in a paper (older files and analyses made before this have no such row)
+function anaNote() {
+  const a = D && D.ana; if (!a) return '';
+  // the title exactly as ShikaMol's table shows it, so the two can be matched by eye
+  const t = EN ? a.title.replace(/以外すべて$/, ' – everything else') : a.title;
+  return `<div class="small" style="margin-top:4px" title="${esc(L('ShikaMol の「チェーン間の相互作用と界面面積」の表の、同じ番号の行と同じ計算です', 'The same computation as the row with this number in ShikaMol\'s "Chain interactions and interface area" table'))}">`
+    + L(`ShikaMol 解析 ${a.n}「${esc(t)}」`, `ShikaMol analysis ${a.n} "${esc(t)}"`)
+    + (a.iface != null ? L(`・界面面積 ${a.iface} Å²（埋没表面積 ${a.total} Å²）`, ` · interface area ${a.iface} Å² (buried surface ${a.total} Å²)`) : '')
+    + L(`・その他の接触 ${(+a.cut).toFixed(1)} Å 以内`, ` · other contacts within ${(+a.cut).toFixed(1)} Å`) + '</div>';
 }
 function setName() {
   $('#name').textContent = `${D.name}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
