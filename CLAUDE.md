@@ -76,7 +76,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
   domains (`parseDomains`, `domainOf`).
 - Axial view: `helixFrame` (cylinder fit to P atoms with `nelderMead`; 0° = minor-groove side of the +1 pair),
-  `drawAxis`, `axLegend`. Chain marks: `subStyle()` (`S.opt.subStyle` line | fan | none; old `subArrows`), `G.subAngles`;
+  `drawAxis`, `axLegend`. Chain marks: `subStyle()` (`S.opt.subStyle` line | fan | none; old `subArrows`), `G.subAngles`; their labels (`subLabs`, keys `__sub:<c|d>:<name>`) are placed after the residue names, clear of `boxes`, and keep a dragged place (`movedOf`); angle text through `fa()` (`S.opt.axFmt` 360 | pm); `spinTo` turns dragged names only and lays the rest out again;
   the draft legend (`subTxt` in `draftText`) states how they are computed, so keep the two in step. The "残基を回す" slider (`axSpin`, `spinTo`) turns the residues only; rings and ticks stay (`zB`), angles
   are read from the ticks (`shown()`), and `axOff()` (= `ang0` − sign × spin) gives where 0° points for the note and legend.
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
