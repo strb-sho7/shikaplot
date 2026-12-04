@@ -73,7 +73,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
-  draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`).
+  draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`). Bends: `dnaBends()` (cached in `G.bends`: arms
+  split where the strand pair changes, axis = smallest eigenvector of the C1′–C1′ scatter, `BEND_MIN_BP`), `bendAt`; used by the
+  info pane, `draftText` and `resultsText`. `fitAxis` is the cylinder fit shared with `helixFrame`.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,

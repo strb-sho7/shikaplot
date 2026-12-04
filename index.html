@@ -1108,22 +1108,68 @@ function nelderMead(f, x0, step, iters) {
   P.sort((a, b) => a.v - b.v);
   return P[0].x;
 }
+// a helix axis through points (phosphates): first the longest direction of the cloud (power iteration on the
+// covariance), then the cylinder that makes their distances from it most even
+function fitAxis(pts) {
+  const m = [0, 1, 2].map(j => pts.reduce((s, p) => s + p[j], 0) / pts.length);
+  const C = [0, 1, 2].map(i => [0, 1, 2].map(j => pts.reduce((s, p) => s + (p[i] - m[i]) * (p[j] - m[j]), 0)));
+  let d = [1, 1, 1];
+  for (let k = 0; k < 60; k++) d = norm3(C.map(row => dot3(row, d)));
+  const a0 = norm3(Math.abs(d[0]) < 0.9 ? cross3(d, [1, 0, 0]) : cross3(d, [0, 1, 0])), b0 = cross3(d, a0);
+  const axisOf = x => { const dd = norm3(add3(add3(d, scale3(a0, x[0])), scale3(b0, x[1]))); return {o: add3(add3(m, scale3(a0, x[2])), scale3(b0, x[3])), d: dd}; };
+  const radii = ax => pts.map(p => { const v = sub3(p, ax.o); return Math.hypot(...sub3(v, scale3(ax.d, dot3(v, ax.d)))); });
+  const cost = x => { const r = radii(axisOf(x)), mean = r.reduce((s, v) => s + v, 0) / r.length; return r.reduce((s, v) => s + (v - mean) ** 2, 0) / r.length; };
+  const best = axisOf(nelderMead(cost, [0, 0, 0, 0], [0.1, 0.1, 1, 1], 400)), r = radii(best);
+  return {o: best.o, d: best.d, r: r.reduce((s, v) => s + v, 0) / r.length, radii};
+}
+/* bends of the duplex at nicks and gaps. The duplex is cut into arms where the pair of strands changes (a mismatch or
+   an unpaired base inside an arm does not cut it). The axis of an arm of at least 4 base pairs is the direction most
+   nearly perpendicular to all its C1′–C1′ vectors (least squares: the smallest eigenvector of their scatter matrix).
+   A cylinder fitted to the phosphates of half a helical turn tilts too freely and gave bends 30–60° too small for
+   1BPY and 3Q8K; this gives about 72° and 87° (reported about 90° and 100°), and 2–11° for a straight duplex cut in two */
+const BEND_MIN_BP = 4;
+function dnaBends() {
+  if (G.bends) return G.bends;
+  const arms = []; let cur = null;
+  G.cols.forEach((o, c) => {
+    if (!(o.t >= 0 && o.b >= 0 && G.partner[o.t] === o.b)) return;
+    const key = D.nts[o.t].ch + '|' + D.nts[o.b].ch;
+    if (!cur || cur.key !== key) { cur = {key, cols: []}; arms.push(cur); }
+    cur.cols.push(c);
+  });
+  for (const a of arms) {
+    if (a.cols.length < BEND_MIN_BP) continue;
+    const vs = a.cols.map(c => [D.nts[G.cols[c].t].xc1, D.nts[G.cols[c].b].xc1]).filter(([p, q]) => p && q).map(([p, q]) => norm3(sub3(p, q)));
+    if (vs.length < 3) continue;
+    // smallest eigenvector of M = Σ v vᵀ, by power iteration on tr(M)·I − M
+    const M = [0, 1, 2].map(i => [0, 1, 2].map(j => vs.reduce((s, v) => s + v[i] * v[j], 0))), tr = M[0][0] + M[1][1] + M[2][2];
+    // start from the turn between the first two pairs, already close to the axis
+    const c0 = cross3(vs[0], vs[1]); let d = norm3(Math.hypot(...c0) > 1e-3 ? c0 : [0.3, 0.5, 0.8]);
+    for (let k = 0; k < 100; k++) d = norm3([0, 1, 2].map(i => tr * d[i] - dot3(M[i], d)));
+    const ax = {d};
+    // along the drawing: from the arm's first column towards its last
+    const mid = c => { const q = [G.cols[c].t, G.cols[c].b].map(n => D.nts[n].xc1).filter(Boolean); return q.length ? scale3(q.reduce(add3), 1 / q.length) : null; };
+    const p0 = mid(a.cols[0]), p1 = mid(a.cols[a.cols.length - 1]);
+    a.d = p0 && p1 && dot3(sub3(p1, p0), ax.d) < 0 ? scale3(ax.d, -1) : ax.d;
+  }
+  const out = [];
+  for (let i = 0; i + 1 < arms.length; i++) {
+    const a = arms[i], b = arms[i + 1];
+    if (!a.d || !b.d) continue;
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot3(a.d, b.d)))) * 180 / Math.PI;
+    out.push({c0: a.cols[a.cols.length - 1], c1: b.cols[0], ang, bp: [a.cols.length, b.cols.length], dA: a.d, dB: b.d});
+  }
+  return (G.bends = out);
+}
+// where a bend is, in the figure's numbering: "+1/+4" (the last pair of one arm, the first of the next)
+const bendAt = (b, en) => { const [x, y] = [b.c0, b.c1].map(c => { const o = G.cols[c]; return ntNumber(o.t >= 0 ? o.t : o.b).replace('-', '−'); });
+  return en === undefined ? `${x}/${y}` : en ? `between ${x} and ${y}` : `${x} と ${y} の間`; };
 function helixFrame() {
   const ids = [...G.byCh.values()].flat().filter(n => G.where[n]);
   let pts = ids.map(n => D.nts[n].xp).filter(Boolean);
   if (pts.length < 6) pts = ids.map(n => D.nts[n].xc1).filter(Boolean);
   if (pts.length < 6) return null;
-  const m = [0, 1, 2].map(j => pts.reduce((s, p) => s + p[j], 0) / pts.length);
-  // first guess: the longest direction of the point cloud (power iteration on the covariance)
-  const C = [0, 1, 2].map(i => [0, 1, 2].map(j => pts.reduce((s, p) => s + (p[i] - m[i]) * (p[j] - m[j]), 0)));
-  let d = [1, 1, 1];
-  for (let k = 0; k < 60; k++) d = norm3(C.map(row => dot3(row, d)));
-  // then the cylinder: the axis that makes the phosphates' distances from it most even
-  const a0 = norm3(Math.abs(d[0]) < 0.9 ? cross3(d, [1, 0, 0]) : cross3(d, [0, 1, 0])), b0 = cross3(d, a0);
-  const axisOf = x => { const dd = norm3(add3(add3(d, scale3(a0, x[0])), scale3(b0, x[1]))); return {o: add3(add3(m, scale3(a0, x[2])), scale3(b0, x[3])), d: dd}; };
-  const radii = ax => pts.map(p => { const v = sub3(p, ax.o); return Math.hypot(...sub3(v, scale3(ax.d, dot3(v, ax.d)))); });
-  const cost = x => { const r = radii(axisOf(x)), mean = r.reduce((s, v) => s + v, 0) / r.length; return r.reduce((s, v) => s + (v - mean) ** 2, 0) / r.length; };
-  const best = axisOf(nelderMead(cost, [0, 0, 0, 0], [0.1, 0.1, 1, 1], 400));
+  const best = fitAxis(pts), radii = best.radii;
   let {o, d: dir} = best;
   // the axis runs 5′→3′ along the top strand
   const top = G.cols.map(c => c.t).filter(n => n >= 0 && D.nts[n].xc1);
@@ -1136,7 +1182,7 @@ function helixFrame() {
   const rot = (S.opt.ang0 || 0) * Math.PI / 180, e1a = cross3(dir, e0);
   e0 = norm3(add3(scale3(e0, Math.cos(rot)), scale3(e1a, Math.sin(rot))));
   const e1 = cross3(dir, e0);
-  const rP = (r => r.reduce((s, v) => s + v, 0) / r.length)(radii(best));
+  const rP = best.r;
   const cyl = p => { const v = sub3(p, o), z = dot3(v, dir), w = sub3(v, scale3(dir, z)), r = Math.hypot(...w);
     let th = Math.atan2(dot3(w, e1), dot3(w, e0)) * 180 / Math.PI; if (th < 0) th += 360; return {r, th, z}; };
   return {o, dir, e0, e1, rP, cyl};
@@ -2545,6 +2591,10 @@ function draftText(en, short = infoShort()) {
   if (!short && !isAx()) marks.push(rc === 'ss' ? Lx('残基は二次構造で色分けした。', ' Residues are coloured by secondary structure.')
     : rc === 'domain' ? Lx('残基名はドメインごとに色分けした。', ' Residue names are coloured by domain.')
     : Lx('残基名は Chain ごとに色分けした。', ' Residue names are coloured by chain.'));
+  // bends at nicks and gaps: worth a sentence when clear (20° or more)
+  const bends = isLig() || isPP() ? [] : dnaBends().filter(b => b.ang >= 20);
+  const bendTxt = bends.map(b => Lx(`${bendAt(b, false)}で約 ${Math.round(b.ang)}°`, `by about ${Math.round(b.ang)}° ${bendAt(b, true)}`));
+  if (!short && bends.length) marks.push(Lx(`二本鎖は${bendTxt.join('、')}折れている（両側のらせん軸のなす角）。`, ` The duplex is bent ${bendTxt.join(' and ')} (angle between the helix axes on either side).`));
   let legend = short ? (en
     ? `Interactions ${isPP() ? 'across ' + what : isLig() ? 'of ' + part + ' with ' + prot : 'of ' + prot + ' with the ' + part}${sym} in ${struct}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
     : `${struct} における${what}${sym}。線：${lineList.join('、')}。${view}${subTxt}`)
@@ -2556,9 +2606,11 @@ function draftText(en, short = infoShort()) {
   const methods = en
     ? `Interactions were identified with ShikaMol (https://strb-sho7.github.io/shikamol/) using criteria adapted from PLIP (Salentin et al., 2015)${crit.length ? ': ' + crit.map(([t, c]) => `${TYPE_EN[t]}, ${c}`).join('; ') : ''}.`
       + (a && a.iface != null ? ' Buried surface area was calculated by the Shrake–Rupley method (probe radius 1.4 Å; Shrake & Rupley, 1973), and the interface area was taken as half of the total buried surface area.' : '')
+      + (bends.length ? ` Bend angles of the duplex were measured with ShikaPlot as the angle between the helix axes of the duplex arms on either side (at least ${BEND_MIN_BP} bp each), each axis taken as the direction most nearly perpendicular to the C1′–C1′ vectors of the arm's base pairs (least squares).` : '')
       + ' The diagram was drawn with ShikaPlot (https://strb-sho7.github.io/shikaplot/).'
     : `相互作用は ShikaMol（https://strb-sho7.github.io/shikamol/）で、PLIP（Salentin et al., 2015）に準じた基準で判定した${crit.length ? '（' + crit.map(([t, c]) => `${tjaTxt(t)}：${c}`).join('、') + '）' : ''}。`
       + (a && a.iface != null ? '埋没表面積は Shrake–Rupley 法（プローブ半径 1.4 Å；Shrake & Rupley, 1973）で求め、界面面積はその合計の 1/2 とした。' : '')
+      + (bends.length ? `二本鎖の折れの角度は、両側の二本鎖（それぞれ ${BEND_MIN_BP} bp 以上）のらせん軸のなす角として ShikaPlot で求めた。軸は各塩基対の C1′–C1′ ベクトルに最も垂直な向き（最小二乗）とした。` : '')
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
@@ -2644,6 +2696,8 @@ function resultsText(en, short = infoShort()) {
   const prot = proteinOf(k.cs, en), na = partnerOf(en).split(' ')[0], out = [];
   out.push(en ? `${prot[0].toUpperCase() + prot.replace(/, ([^,]*)$/, ' and $1').slice(1)} contact${/^chains/.test(prot) ? '' : 's'} the ${na} through ${k.shown} residues, ${k.typed} of which form specific interactions.`
     : `${prot} は ${k.shown} 残基で${na}に接し、そのうち ${k.typed} 残基が特異的な相互作用を形成する。`);
+  const bs = dnaBends().filter(b => b.ang >= 20);
+  if (bs.length) out.push(en ? `The duplex is bent ${and(bs.map(b => `by about ${Math.round(b.ang)}° ${bendAt(b, true)}`))}.` : `二本鎖は${bs.map(b => `${bendAt(b, false)}で約 ${Math.round(b.ang)}°`).join('、')}折れている。`);
   const v = l => l.length > 1 ? 'contact' : 'contacts';
   if (grp.M.length) out.push(en ? `In the major groove, ${and(grp.M.map(item))} ${v(grp.M)} the bases.` : `主溝側では、${and(grp.M.map(item))}が塩基に接する。`);
   if (grp.m.length) out.push(en ? `In the minor groove, ${and(grp.m.map(item))} ${v(grp.m)} the bases.` : `副溝側では、${and(grp.m.map(item))}が塩基に接する。`);
@@ -2694,6 +2748,7 @@ function infoUpdate() {
       <div>${L('構造', 'Structure')}: <b>${esc(D.name)}</b></div>
       <div>${isPP() ? L('片側', 'Side 1') : isLig() ? L('リガンド', 'Ligand') : L('タンパク質', 'Protein')}: ${esc(isLig() ? part.replace(/^(リガンド|ligand) /, '') : prot)}</div>
       <div>${isPP() ? L('相手側', 'Side 2') : isLig() ? L('相手', 'Partner') : L('核酸', 'Nucleic acid')}: ${esc(isLig() ? prot : part)}${isPP() && D.pp.sym ? `<div class="small">${esc(D.pp.sym)}</div>` : ''}</div>
+      ${isLig() || isPP() ? '' : (bs => bs.length ? `<div title="${L(`ニック・ギャップで分かれた二本鎖の腕（${BEND_MIN_BP} bp 以上）ごとのらせん軸のなす角。軸は、腕の塩基対の C1′–C1′ ベクトルすべてに最も垂直な向き（最小二乗）。まっすぐな DNA でも 10° 前後は出ます`, `Angle between the helix axes of the arms on either side of a nick or gap (each at least ${BEND_MIN_BP} bp); an axis is the direction most nearly perpendicular to all the C1′–C1′ vectors of the arm (least squares). Straight DNA can give up to about 10°`)}">${L('二本鎖の折れ', 'Duplex bend')}: ${bs.map(b => `${esc(bendAt(b, EN))} <b>${Math.round(b.ang)}°</b><span class="small">（${b.bp[0]} bp・${b.bp[1]} bp）</span>`).join('、')}</div>` : '')(dnaBends())}
       ${a ? `<div title="${L('ShikaMol の「チェーン間の相互作用と界面面積」の表の、同じ番号の行と同じ計算です', 'The same computation as the row with this number in ShikaMol\'s "Chain interactions and interface area" table')}">${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}「${esc(title)}」</div>` : `<div class="small">${L('ShikaMol の解析番号のない古いデータです', 'Older data without a ShikaMol analysis number')}</div>`}
       ${a && a.iface != null ? `<div>${L('界面面積', 'Interface area')} ${a.iface} Å²（${L('埋没表面積', 'buried surface')} ${a.total} Å²）</div>` : ''}
       <div class="small">${L('解析', 'Analysed')} ${esc(new Date(D.made).toLocaleString())}</div></div>
