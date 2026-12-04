@@ -99,7 +99,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
   Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
   struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column
-  segment with `link: true`). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
+  segment with `link: true`; a run of ≥ `SS_BAND` (6) nt between two helices is instead one `kind: 'ss'` segment with `band: true`,
+  placed, stacked and handled like a helix, unless `S.opt.ssBand === false` (`#oSsBand`, rebuilds G; draft text names the bands)). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
   (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the structure's side or, with `S.opt.segSide` strand, the side the strand leaves from, flip and shift by cost;
   room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
   `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then

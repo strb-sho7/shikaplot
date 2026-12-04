@@ -348,6 +348,7 @@ function buildLadder() {
    join). The ladders follow each other along u with a gap, and each is placed on the page by a transform of its own
    (segPlan), made with the bend machinery: every helix is an "arm". */
 const SEG_GAP = 3, SEG_LOOSE = 3;
+const SS_BAND = 6;
 function buildHelices(byCh, dups) {
   const tidy = segTidy(), nts = D.nts, N = nts.length, inSet = new Set([...byCh.values()].flat());
   const chOf = new Map(), pos = new Array(N).fill(-1);
@@ -421,7 +422,11 @@ function buildHelices(byCh, dups) {
         // a hairpin loop: half along the top row, half back along the bottom row, round the end of the helix
         const m = Math.ceil(run.length / 2); hp.rt = run.slice(0, m); hp.rb = run.slice(m); hp.loop = run.length;
       } else {
-        // laid out tidily, a linker between two helices runs along the line joining them, one nucleotide at a time
+        // laid out tidily, a long single strand between two helices (SS_BAND nucleotides or more: a crRNA along its
+        // protein backbone, a long loop) is a band of its own, placed and moved like a helix; it does not stretch a
+        // joining line to make room for the names of every nucleotide
+        if (tidy && hp && hq && run.length >= SS_BAND && S.opt.ssBand !== false) { segs.push({kind: 'ss', run, band: true}); run.forEach(n => { hel[n] = -2; }); k = e + 1; continue; }
+        // a shorter one runs along the line joining them, one nucleotide at a time
         if (tidy && hp && hq) { run.forEach(n => segs.push({kind: 'ss', run: [n], link: true})); run.forEach(n => { hel[n] = -2; }); k = e + 1; continue; }
         const a = outOf(hp, p), b = into(hq, q);
         // a long linker is shared between the two helices it joins
@@ -3333,6 +3338,7 @@ function panel() {
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
+    ${segTidy() ? `<div class="r" title="${L(`らせんの間の 1 本鎖が ${SS_BAND} 塩基以上のとき、つなぎの線の上に 1 塩基ずつ並べる代わりに、片側だけのはしご（帯）にして、らせんと同じように置き、✥・↻ で動かせるようにします。crRNA のように長い 1 本鎖に残基がたくさん触れるとき、線が引き延ばされません`, `A single strand of ${SS_BAND} or more nucleotides between two helices becomes a one-sided ladder (a band) placed like a helix, with ✥ and ↻ handles, instead of nucleotides one by one on the joining line; long strands touched by many residues (a crRNA) then do not stretch the lines`)}"><label><input type="checkbox" id="oSsBand"${o.ssBand !== false ? ' checked' : ''}> ${L(`長い 1 本鎖（${SS_BAND} 塩基以上）を帯にする`, `Long single strands (${SS_BAND}+ nt) as bands`)}</label></div>` : ''}
     <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
     <div class="small">${L('どのらせんも ✥ で動かせ、2 本目からは ↻ で回せます（1 本目の ✥ を素早く 2 回押すと全部を元に戻します）。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Every helix moves with ✥, and those after the first turn with ↻ (two quick clicks on the first ✥ put them all back). On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
@@ -3537,6 +3543,7 @@ $('#side').addEventListener('change', e => {
     case 'oLinkOut': o.linkOut = t.value === 'off' ? false : t.value; delete (S.segPick || {})[o.kind]; relayout(); return redraw();
     case 'oSegOpt': o.segOpt = t.checked; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
     case 'oSegSide': o.segSide = t.value; delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
+    case 'oSsBand': o.ssBand = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; buildLadder(); panel(); return redraw();
     case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; buildLadder(); panel(); return redraw();
     case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
@@ -3869,10 +3876,12 @@ function draftText(en, short = infoShort()) {
   }
   if (G && G.segs && (isDp() || isLad())) {
     const hs = G.segs.filter(g => g.h), moved = segAdjOf().some(Boolean), flat = S.opt.segDir === 'flat';
+    const bands = G.segs.filter(g => g.band).map(g => g.name);
     marks.push(Lx(`核酸は、塩基対が積み重なった区間（らせん）ごとに分けて描いた（${hs.map(g => `${g.name}、${g.h.ps.length} bp`).join('；')}）。`,
       ` The nucleic acid is drawn helix by helix, each a run of stacked base pairs (${hs.map(g => `${g.name}, ${g.h.ps.length} bp`).join('; ')}).`)
       + (segTidy() ? Lx('らせんは平行に並べ、鎖がそのまま続くらせんは端どうしを積み重ね、ほかは構造で置かれる側に置いた。らせんの間の鎖は直角に折れる線で描き、その上に対のない塩基を置いた',
           ' The helices are drawn parallel: a helix the strand runs straight on into is stacked end to end, the others are set beside them on the side the structure puts them; strands between helices are drawn as lines with right-angle corners, with their unpaired nucleotides along them')
+          + (bands.length ? Lx(`。${SS_BAND} 塩基以上の 1 本鎖（${bands.join('、')}）は、片側だけのはしご（帯）にしてらせんと同じように置いた`, `; single strands of ${SS_BAND} or more nucleotides (${bands.join(', ')}) are drawn as one-sided ladders (bands) placed like the helices`) : '')
         : (flat ? Lx('らせんの位置は構造に合わせ、向きは横にそろえ', ' The helices are placed as in the structure and drawn in one direction')
         : Lx('らせんの位置と向きは構造に合わせ（中心と軸を、核酸が最も広がる面に投影）', ' The helices are placed and turned as in the structure (centres and axes projected on the plane the nucleic acid spreads most in)'))
           + Lx('、重ならないようにずらした', ', moved apart so that they do not overlap'))
