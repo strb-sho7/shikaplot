@@ -84,7 +84,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   or, side by side, moves it (`tu`/`tv`), kept per layout in `S.bendAdj[kind][i]` (`bendAdjOf`, read by `bendPlan`);
   during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`), at the end `relayout()`; two quick
   presses reset (`bendReset`, `bendResetArm`). Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
-  about its pivot), `UV` = `unbendUV`; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
+  about its pivot), `UV` = `unbendUV`; shapes of one nucleotide (sugar, base box, C5′/C3′ corners) go through `XYk(u, v, armAt(u))`
+  so a bend at their column does not tear them between two arms; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
   arm (`arm`, `mix`: spacing of upright names on a turned arm), keeps names on their side of the corner's halving line
   (`corner`), places names near the inside of a bend on the page (`clear`: other names and nucleotide points), and
   `unclash` settles them. Legends go under `root.getBBox()`.
@@ -143,6 +144,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
+  Other contacts: `types.cont.on` (default off) alone decides both their lines and residues with only them (the old `onlyCont`
+  is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
+  `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, Ctrl + wheel on `#wrap`); in full
+  screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
   type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,

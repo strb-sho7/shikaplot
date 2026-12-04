@@ -205,8 +205,8 @@ function ladderSizes() { dpSizes(); Y.bP = vPho() + DP.pr + (S.opt.ntNum === 'ou
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', ladV: 2, dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, onlyCont: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'std', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
-  types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
+  legend: true, legendEn: true, chLegend: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'mol', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
+  types: Object.fromEntries(TORDER.map(t => [t, {on: t !== 'cont', c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
 // a ligand diagram has a layout of its own for each ligand copy
@@ -226,6 +226,10 @@ function freshLayout(old) {
     if (typeof s.opt.rot === 'boolean') s.opt.rot = s.opt.rot ? 'diag' : 'flat';
     if (!old.opt || !old.opt.ladV) { if (s.posK) delete s.posK.ladder; if (s.opt.kind === 'ladder') { s.pos = {}; if (s.movedK) delete s.movedK.ladder; } }
     if (typeof s.opt.ntNum === 'boolean') s.opt.ntNum = s.opt.ntNum ? 'out' : 'none';
+    // one switch now shows other contacts and the residues with only those; a layout that left those residues out keeps
+    // them out
+    if (s.opt.onlyCont === false) s.opt.types.cont = {...s.opt.types.cont, on: false};
+    delete s.opt.onlyCont;
   }
   s.posK = s.posK || {};
   s.movedK = s.movedK || {};
@@ -878,14 +882,12 @@ function ntNumber(n) {
 const resByKey = () => new Map(D.res.map(r => [r.key, r]));
 function shownContacts() {
   const hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh), on = S.opt.types;
-  const typed = new Set(D.contacts.filter(c => c.t !== 'cont').map(c => c.r));
   // residues with fewer typed interactions than asked are left out (for crowded complexes such as CRISPR–DNA)
   const nIx = new Map(); if (S.opt.minIx > 0) D.contacts.forEach(c => { if (c.t !== 'cont' && on[c.t] && on[c.t].on) nIx.set(c.r, (nIx.get(c.r) || 0) + 1); });
   const R = resByKey(), ion = k => !!ionOf(R.get(k));
   return D.contacts.filter(c => on[c.t] && on[c.t].on && !hid.has(c.r) && !hidCh.has(c.r.split('|')[0]) && (isLig() || G.where[c.n])
     && (S.opt.ions !== false || !ion(c.r))
-    && (!(S.opt.minIx > 0) || ion(c.r) || (nIx.get(c.r) || 0) >= S.opt.minIx)
-    && (S.opt.onlyCont || typed.has(c.r)));
+    && (!(S.opt.minIx > 0) || ion(c.r) || (nIx.get(c.r) || 0) >= S.opt.minIx));
 }
 function chainName(ch) { return S.names[ch] || ch; }
 // palettes, the same lists as ShikaMol's; 'mol' keeps the colours ShikaMol sent
@@ -1341,6 +1343,8 @@ function segHandles(parent) {
 // a point drawn as part of arm k (0 = before the first bend), whichever side of the bends its u is on
 function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [x, y] = bendStep(G.bendPlan[j], x, y); return [x, y]; }
 const armAt = u => ((G && G.bendPlan) || []).filter(b => u > b.up).length;
+// XY on a given arm, for shapes that must not be split by a bend running through them
+const XYk = (u, v, k) => (G && G.bendPlan && G.bendPlan.length) ? XY0(...bendArm(u, v, k)) : XY(u, v);
 function unbendUV(x, y) {
   const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
   // A point may land in the region of two arms (inside a bend, both arms' rows reach into the corner): it belongs to
@@ -1370,14 +1374,14 @@ const vSug = () => DP.off + DP.bv + DP.lk + DP.sr + 0.5, vOut = () => vSug() - D
 // the C5′ (end = 5) or C3′ (end = 3) corner of a sugar; strands run 5′→3′ towards +u on top, towards −u below
 function sugarCorner(n, end) {
   const w = G.where[n], s = w.row === 0 ? -1 : 1, dir = -s, du = DP.sr * S144 * (end === 5 ? -dir : dir);
-  return XY(w.c * DP.W + du, s * vOut());
+  return XYk(w.c * DP.W + du, s * vOut(), armAt(w.c * DP.W));
 }
 // the 5′ end of a sugar for the backbone: C5′ above C4′ when it is drawn, else the C4′ corner itself
 function c5Path(n) {
   const c4 = sugarCorner(n, 5), pt = p => p.map(x => x.toFixed(1)).join(',');
   if (!DP.c5) return `L${pt(c4)}`;
   const w = G.where[n], s = w.row === 0 ? -1 : 1;
-  return `L${pt(XY(w.c * DP.W + s * DP.sr * S144, s * (vOut() + DP.c5)))} L${pt(c4)}`;
+  return `L${pt(XYk(w.c * DP.W + s * DP.sr * S144, s * (vOut() + DP.c5), armAt(w.c * DP.W)))} L${pt(c4)}`;
 }
 function strandColor(ch) {
   if (S.colors[ch]) return S.colors[ch];
@@ -1658,12 +1662,14 @@ function symbol(parent, ss, R0, fill) {
 // the corner, k = 1 the end of the stub
 function o2Point(n, k) {
   const w = G.where[n], s = w.row === 0 ? -1 : 1, dir = -s, a = 72 * Math.PI / 180, r = DP.sr + k * 6;
-  return XY(w.c * DP.W + dir * r * Math.sin(a), s * vSug() - s * r * Math.cos(a));
+  return XYk(w.c * DP.W + dir * r * Math.sin(a), s * vSug() - s * r * Math.cos(a), armAt(w.c * DP.W));
 }
 // a sugar pentagon with its C1′ corner towards the base (s is the side: −1 above or left of the axis, +1 below or right)
+// All corners go through the arm of the centre: XY decides the arm point by point, so a pentagon on a bend would
+// otherwise be torn between two arms and drawn stretched
 function pentaUV(u, v, r, s) {
-  const pts = [];
-  for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; pts.push(XY(u + r * Math.sin(a), v - s * r * Math.cos(a)).map(x => x.toFixed(2)).join(',')); }
+  const pts = [], k0 = armAt(u);
+  for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; pts.push(XYk(u + r * Math.sin(a), v - s * r * Math.cos(a), k0).map(x => x.toFixed(2)).join(',')); }
   return pts.join(' ');
 }
 // sizes from the sliders (1 = the default); numbers inside the sugars need a larger pentagon. A nucleotide is never
@@ -1727,7 +1733,8 @@ function drawNA(gDNA, cs) {
     const part = (key, col, off) => touched.has(n + key) ? col : off;
     // drawn upright about its centre, then turned with its arm when the duplex is bent
     const rectUV = (u0, u1, v0, v1, a) => { const p = XY0(Math.min(u0, u1), Math.min(v0, v1)), q = XY0(Math.max(u0, u1), Math.max(v0, v1));
-      const w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, c = XY(uc, vc), t = turnAt(uc, vc);
+      const w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, ka = armAt(u), c = XYk(uc, vc, ka),
+        c1 = XYk(uc + 1, vc, ka), c0 = XY0(uc, vc), c10 = XY0(uc + 1, vc), t = (Math.atan2(c1[1] - c[1], c1[0] - c[0]) - Math.atan2(c10[1] - c0[1], c10[0] - c0[0])) * 180 / Math.PI;
       return el('rect', {x: (c[0] - w / 2).toFixed(1), y: (c[1] - h / 2).toFixed(1), width: w.toFixed(1), height: h.toFixed(1), transform: Math.abs(t) > 0.05 ? `rotate(${t.toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)})` : '', ...a}, g); };
     // contacted nucleotides in their strand's colour (or each touched part in its own colour)
     const boxFill = strandFill ? (hit.has(n) ? tint(sc, 0.45) : tint(sc, 0.88)) : part('B', DPC.B, '#ffffff');
@@ -1739,7 +1746,7 @@ function drawNA(gDNA, cs) {
       const vc = s * DP.off;
       if (touched.has(n + 'BM')) rectUV(u - bu - DP.bar - 0.5, u - bu, vc - bv + 1, vc + bv - 1, {fill: DPC.M});
       if (touched.has(n + 'Bm')) for (let q = -1; q <= 1; q++) {
-        const c0 = XY(u + bu + DP.bar / 2 + 0.3, vc + q * (bv - 3.5));
+        const c0 = XYk(u + bu + DP.bar / 2 + 0.3, vc + q * (bv - 3.5), armAt(u));
         el('circle', {cx: c0[0].toFixed(1), cy: c0[1].toFixed(1), r: 1.9, fill: DPC.m}, g);
       }
     }
@@ -2325,9 +2332,13 @@ function axLegend(R, pts, at) {
   else if (S.opt.resCol === 'chain') [...new Set(pts.map(x => (x.res || R.get(x.list[0].r)).ch))].sort().forEach(ch => { txt(0, y, chainName(ch), readable(chainColor(ch)), true); y += 16; });
   const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 4, width: bb.width + 8, height: bb.height + 8, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
 }
+// full screen shows the whole figure; zooming and moving there change the part of it shown (figView), elsewhere the
+// drawing's size (S.opt.zoom) and the scroll of the pane
+const figView = {z: 1, dx: 0, dy: 0}, isFig = () => document.body.classList.contains('figonly');
 function fit() {
   const svg = $('#map'), bb = root.getBBox(), m = 24;
-  const vb = [bb.x - m, bb.y - m, bb.width + 2 * m, bb.height + 2 * m];
+  let vb = [bb.x - m, bb.y - m, bb.width + 2 * m, bb.height + 2 * m];
+  if (isFig() && (figView.z !== 1 || figView.dx || figView.dy)) { const w = vb[2] / figView.z, h = vb[3] / figView.z; vb = [vb[0] + (vb[2] - w) / 2 + figView.dx, vb[1] + (vb[3] - h) / 2 + figView.dy, w, h]; }
   svg.setAttribute('viewBox', vb.map(v => v.toFixed(1)).join(' '));
   svg.setAttribute('width', (vb[2] * S.opt.zoom).toFixed(0));
   svg.setAttribute('height', (vb[3] * S.opt.zoom).toFixed(0));
@@ -2783,8 +2794,6 @@ function ppShown() {
     const have = new Set(cs.map(c => id(c.a) + '#' + id(c.b)));
     cs = cs.filter(c => id(c.a) === id(c.b) ? !c.twin : lt(c.a, c.b) || !have.has(id(c.b) + '#' + id(c.a)));
   }
-  // pairs with only plain contacts are left out unless asked for
-  if (!o.onlyCont) { const typed = new Set(cs.filter(c => c.t !== 'cont').flatMap(cRes)); cs = cs.filter(c => typed.has(c.a) && typed.has(c.b)); }
   if (o.minIx > 0) {
     const n = new Map(); cs.forEach(c => { if (c.t !== 'cont') for (const k of [c.a, c.b]) n.set(k, (n.get(k) || 0) + 1); });
     cs = cs.filter(c => (n.get(c.a) || 0) >= o.minIx && (n.get(c.b) || 0) >= o.minIx);
@@ -2933,6 +2942,64 @@ function drawPP() {
 
 /* ---------- dragging labels and legends ---------- */
 let drag = null;
+/* Zoom with two fingers (pinch on a touch screen or a trackpad) or Ctrl + wheel, about the point under them; move by
+   dragging the white background (or with two fingers). Dragging a name, line handle or helix handle still moves it */
+const svgAt = (x, y) => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+function zoomAt(z, cx, cy) {
+  if (!D || !root) return;
+  if (isFig()) {
+    const p0 = svgAt(cx, cy); figView.z = Math.min(20, Math.max(0.5, z)); fit();
+    const p1 = svgAt(cx, cy); figView.dx += p0.x - p1.x; figView.dy += p0.y - p1.y; fit(); return;
+  }
+  z = Math.min(5, Math.max(0.3, z)); if (Math.abs(z - S.opt.zoom) < 1e-3) return;
+  const w = $('#wrap'), svg = $('#map'), r0 = svg.getBoundingClientRect(), fx = (cx - r0.left) / r0.width, fy = (cy - r0.top) / r0.height;
+  S.opt.zoom = z; fit();
+  const r1 = svg.getBoundingClientRect(); w.scrollLeft += r1.left + fx * r1.width - cx; w.scrollTop += r1.top + fy * r1.height - cy;
+  const sl = $('#oZoom'); if (sl) sl.value = z;
+  clearTimeout(zoomAt.t); zoomAt.t = setTimeout(saveLayout, 400);
+}
+const zoomNow = () => isFig() ? figView.z : S.opt.zoom;
+function panBy(dx, dy) {
+  if (isFig()) { const k = $('#map').getScreenCTM().a || 1; figView.dx -= dx / k; figView.dy -= dy / k; fit(); return; }
+  const w = $('#wrap'); w.scrollLeft -= dx; w.scrollTop -= dy;
+}
+$('#wrap').addEventListener('wheel', e => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  // a trackpad pinch sends many small steps, a mouse wheel few large ones: about 20 % a notch
+  const dy = e.deltaMode ? e.deltaY * 33 : e.deltaY, k = Math.abs(dy) >= 40 ? 0.0018 : 0.01;
+  e.preventDefault(); zoomAt(zoomNow() * Math.exp(-dy * k), e.clientX, e.clientY);
+}, {passive: false});
+// Safari's trackpad pinch
+let gz = 1;
+document.addEventListener('gesturestart', e => { if (e.target.closest && e.target.closest('#wrap')) { e.preventDefault(); gz = zoomNow(); } });
+document.addEventListener('gesturechange', e => { if (e.target.closest && e.target.closest('#wrap')) { e.preventDefault(); zoomAt(gz * e.scale, e.clientX, e.clientY); } });
+const touches = new Map(); let panPrev = null;
+const twoMid = () => { const [a, b] = [...touches.values()]; return {x: (a.p[0] + b.p[0]) / 2, y: (a.p[1] + b.p[1]) / 2, d: Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1])}; };
+$('#map').addEventListener('pointerdown', e => {
+  const item = !!e.target.closest('[data-drag]');
+  if (e.pointerType === 'touch') {
+    touches.set(e.pointerId, {p: [e.clientX, e.clientY], item});
+    // a second finger turns whatever the first was doing into zoom and move
+    if (touches.size === 2) {
+      if (drag) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; draw(true); }
+      const m = twoMid(); panPrev = {...m, z: zoomNow(), d0: m.d};
+      $('#map').setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); return;
+    }
+  }
+  if (item || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  touches.set(e.pointerId, {p: [e.clientX, e.clientY], item: false}); panPrev = {x: e.clientX, y: e.clientY};
+  $('#map').setPointerCapture(e.pointerId); $('#map').style.cursor = 'grabbing';
+}, true);
+$('#map').addEventListener('pointermove', e => {
+  const t = touches.get(e.pointerId); if (!t) return;
+  t.p = [e.clientX, e.clientY];
+  if (touches.size >= 2) { if (!panPrev || panPrev.d0 == null) return; const m = twoMid(); panBy(m.x - panPrev.x, m.y - panPrev.y); zoomAt(panPrev.z * m.d / (panPrev.d0 || 1), m.x, m.y); panPrev.x = m.x; panPrev.y = m.y; return; }
+  if (t.item || !panPrev) return;
+  panBy(e.clientX - panPrev.x, e.clientY - panPrev.y); panPrev = {x: e.clientX, y: e.clientY};
+});
+const panEnd = e => { if (!touches.delete(e.pointerId)) return; $('#map').style.cursor = ''; const r = [...touches.values()][0]; panPrev = r && !r.item ? {x: r.p[0], y: r.p[1]} : null; };
+$('#map').addEventListener('pointerup', panEnd);
+$('#map').addEventListener('pointercancel', panEnd);
 const toSvg = e => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
 /* which side of the nucleic acid a residue name is on, so a chain's residues on the two sides form separate groups.
    The view down the axis and the ligand view have no sides: a chain moves as one */
@@ -3150,7 +3217,7 @@ function panel() {
   const counts = {}; D.contacts.concat(D.inner || []).forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
   const typeRows = TORDER.filter(t => counts[t]).map(t => {
     const s = o.types[t];
-    return `<tr><td><label><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
+    return `<tr><td><label${t === 'cont' ? ` title="${L(`どれにも当たらない ${D.cut} Å 以内の接触。チェックすると、この接触しかない残基も描きます`, `Contacts within ${D.cut} Å that are none of the above. Ticked, residues with only these are drawn too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
       <td><input type="color" data-ty="${t}" data-f="c" value="${s.c}"></td>
       <td><select data-ty="${t}" data-f="dash">${Object.keys(DASH).map(d => `<option value="${d}"${d === s.dash ? ' selected' : ''}>${L(...DASH_N[d])}</option>`).join('')}</select></td>
       <td><select data-ty="${t}" data-f="w">${[0.6, 0.9, 1.2, 1.4, 1.6, 2, 2.5].map(w => `<option value="${w}"${w === +s.w ? ' selected' : ''}>${w}</option>`).join('')}</select></td></tr>`;
@@ -3207,7 +3274,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
-    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.5" max="3" step="0.1" value="${o.zoom}"></div>
+    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with two fingers (pinch) or Ctrl + wheel on the figure; drag the white background to move it')}"></div>
+    <div class="small">${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールで拡大・縮小、白い背景のドラッグで移動。', 'On the figure: pinch or Ctrl + wheel to zoom, drag the white background to move.')}</div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
@@ -3215,7 +3283,6 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
       ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>` : ''}
     <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
-    <div class="r"><label><input type="checkbox" id="oCont"${o.onlyCont ? ' checked' : ''}> ${L(`種類の決まった相互作用のない残基も描く（${D.cut} Å 以内の接触）`, `Also draw residues with only contacts (within ${D.cut} Å)`)}</label></div>
     ${isPP() ? '' : `    <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>`}
     <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
 `);
@@ -3341,7 +3408,6 @@ $('#side').addEventListener('change', e => {
     case 'oPlus1': o.plus1 = +t.value; return redraw();
     case 'oMid': o.mid = t.checked; return redraw();
     case 'oLet': o.letters = t.checked; return redraw();
-    case 'oCont': o.onlyCont = t.checked; relayout(); return redraw();
     case 'oLanes': o.lanes = +t.value; relayout(); return redraw();
     case 'oMinIx': o.minIx = Math.max(0, +t.value || 0); relayout(); return redraw();
     case 'oFmt': o.fmt = t.value; panel(); return redraw();
@@ -3832,7 +3898,7 @@ function infoUpdate() {
       <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}・${(+D.cut).toFixed(1)} Å 以内の接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}, contacts within ${(+D.cut).toFixed(1)} Å only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
       ${isPP() ? `<div class="small">Chain ${esc(D.pp.chA)} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : 'Chain ' + D.pp.chB + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
       ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
-      ${!S.opt.onlyCont ? `<div class="small">${L('接触だけの残基は描いていません（「相互作用」タブで切り替え）', 'Residues with contacts only are not drawn (switch in the Interactions tab)')}</div>` : ''}
+      ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の接触（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
       <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
     <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <select id="iLen" title="${L('詳しく：線や印の意味・残基ごとの相手まで書きます。簡潔：字数制限のある雑誌向けに要点だけ（Methods は共通）', 'Detailed: explains the marks and lists each residue\'s partners. Concise: the essentials, for journals with word limits (Methods are the same)')}"><option value="long"${infoLen === 'long' ? ' selected' : ''}>${L('詳しく', 'Detailed')}</option><option value="short"${infoLen === 'short' ? ' selected' : ''}>${L('簡潔', 'Concise')}</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
@@ -3877,7 +3943,7 @@ $('#info').addEventListener('change', e => {
 let figOnly = false;
 function setFigOnly(on) {
   if (on === figOnly || (on && !D)) return;
-  figOnly = on;
+  figOnly = on; Object.assign(figView, {z: 1, dx: 0, dy: 0});
   document.body.classList.toggle('figonly', on);
   const d = document, touchFirst = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   try {
@@ -4188,7 +4254,7 @@ function start(data, layout) {
   S = freshLayout(old);
   setName();
   $('#empty').style.display = 'none';
-  if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else if (isPP()) { S.opt.kind = 'pp'; G = {}; if (!old) { S.opt.onlyCont = false; S.opt.types.cont.on = false; } } else buildLadder();
+  if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else if (isPP()) { S.opt.kind = 'pp'; G = {}; } else buildLadder();
   panel(); draw(); saveLayout();
 }
 function setName() {
