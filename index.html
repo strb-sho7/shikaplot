@@ -431,39 +431,121 @@ function labelSize(r) {
 // boxed names stacked outwards from the strands, in rows (horizontal) or columns (on end). Works in (u, v): u along
 // the helix, v across it; on end a column is as wide as the widest name
 function autoPlace(cs, keep) {
-  const R = resByKey(), by = new Map(), V = vert();
+  const R = resByKey(), by = new Map(), V = vert(), P = G.bendPlan || [];
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
-  const along = sz => V ? sz[1] : sz[0];
   const wMax = Math.max(0, ...[...by.keys()].map(k => R.get(k) ? labelSize(R.get(k))[0] : 0));
-  const step = V ? wMax + 10 : S.opt.font + 12, first = V ? 26 + wMax / 2 : 34;
-  const items = [];
+  // Names stay upright on the page, so on an arm turned by a bend the room a name needs along and across the
+  // helix changes: a flat name on an arm turned 90° is short along it and wide across, like a name on end
+  const armOf = u => P.filter(b => u > b.up).length;
+  const arm = u => { const a = P.slice(0, armOf(u)).reduce((t, b) => t + b.phi, 0); return {i: armOf(u), c: Math.abs(Math.cos(a)), s: Math.abs(Math.sin(a))}; };
+  // two upright boxes side by side in a direction (c, s) away from the page's axes are clear of each other once
+  // they are clear in x or in y, so the spacing needed is the smaller of the two
+  const mix = (A, x, y) => Math.min(A.c > 1e-3 ? x / A.c : Infinity, A.s > 1e-3 ? y / A.s : Infinity);
+  const along = (sz, A) => mix(A, V ? sz[1] : sz[0], V ? sz[0] : sz[1]), across = (sz, A) => mix(A, V ? sz[0] : sz[1], V ? sz[1] : sz[0]);
+  // on a turned arm the widest name of that arm sets the spacing across it (one very wide name elsewhere, such as a
+  // metal ion with its number, would otherwise space every arm out)
+  const wArm = [];
+  const stepOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? w + 10 : S.opt.font + 12, V ? S.opt.font + 12 : w + 10); };
+  const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? 26 + w / 2 : 34, V ? 34 : 26 + w / 2); };
+  const items = [], unbent = f => { const P0 = G.bendPlan; G.bendPlan = null; try { return f(); } finally { G.bendPlan = P0; } };
   for (const [k, list] of by) {
     if (keep && S.pos[k]) continue;
-    const pts = list.map(c => UV(ntPoint(c.n, c.part)));
+    // u from the straight helix: on the outside of a bend a page point may lie in reach of both arms
+    const pts = unbent(() => list.map(c => UV(ntPoint(c.n, c.part))));
     const u = pts.reduce((s, p) => s + p[0], 0) / pts.length;
     const nTop = list.filter(c => G.where[c.n].row === 0).length;
-    items.push({k, u, side: nTop * 2 >= list.length ? 0 : 1, size: labelSize(R.get(k))});
+    const sp = list.map(c => ntPoint(c.n, c.part)), at = [0, 1].map(q => sp.reduce((s, p) => s + p[q], 0) / sp.length);
+    items.push({k, u, at, side: nTop * 2 >= list.length ? 0 : 1, size: labelSize(R.get(k))});
   }
   items.sort((a, b) => a.u - b.u);
-  const levels = [[], []], gap = 4;
+  if (P.length) for (const [k] of by) { const r = R.get(k); if (!r) continue; const p = S.pos[k] && keep ? UV(S.pos[k])[0] : (items.find(t => t.k === k) || {}).u;
+    if (p == null) continue; const i = armOf(p); wArm[i] = Math.max(wArm[i] || 0, labelSize(r)[0]); }
+  const levels = [[], []], gap = 4, lvOf = (side, i) => (levels[side][i] ||= []);
   // labels already placed by the user are obstacles too
   if (keep) for (const [k, p] of Object.entries(S.pos)) {
     if (!by.has(k) || !R.get(k)) continue;
-    const sz = labelSize(R.get(k)), [u, v] = UV(p), side = v < 0 ? 0 : 1;
-    const lv = Math.max(0, Math.round((Math.abs(v) - Y.bP - first) / step));
-    (levels[side][lv] ||= []).push([u - along(sz) / 2, u + along(sz) / 2]);
+    const sz = labelSize(R.get(k)), [u, v] = UV(p), side = v < 0 ? 0 : 1, A = arm(u), h = along(sz, A) / 2;
+    const lv = Math.max(0, Math.round((Math.abs(v) - Y.bP - firstOf(A)) / stepOf(A)));
+    (lvOf(side, A.i)[lv] ||= []).push([u - h, u + h]);
   }
-  // on end a name is short along the helix, so before opening another column it may slide up or down a little
-  // (within about a nucleotide); flat names are long, and the rows stay as they were
-  const slide = it => { if (!V) return [0]; const h = along(it.size) + gap, out = [0]; for (let j = 1; j * h <= DP.W * 1.2; j++) out.push(j * h, -j * h); return out; };
+  // a name short along the helix (on end, or flat on a turned arm) may slide along it a little (within about a
+  // nucleotide) before opening another column; long names keep their rows
+  const slide = (it, A) => { const h = along(it.size, A) + gap, out = [0]; if (h > across(it.size, A) + gap) return out; for (let j = 1; j * h <= DP.W * 1.2; j++) out.push(j * h, -j * h); return out; };
+  // On the inside of a bend the two arms' rows meet in the corner: a name stays on its own arm's side of the line
+  // halving the corner, so names further out start further from the bend rather than running into the other arm
+  const corner = (it, A, n, u) => {
+    for (const b of P) {
+      if ((b.vp < 0 ? 0 : 1) !== it.side) continue;
+      const t = Math.tan((Math.PI - b.ang * Math.PI / 180) / 2);
+      const md = along(it.size, A) / 2 + gap + (firstOf(A) + n * stepOf(A) + across(it.size, A) / 2) / Math.max(t, 0.2);
+      if (Math.abs(u - b.up) < md) u = u > b.up ? b.up + md : b.up - md;
+    }
+    return u;
+  };
+  // with a bend, places are also checked on the page against the names already placed and the nucleotides
+  const boxes = [], dna = [];
+  if (P.length) {
+    if (keep) for (const k of by.keys()) if (S.pos[k] && R.get(k)) boxes.push([S.pos[k], labelSize(R.get(k))]);
+    // the drawn parts and the points between them, so a name does not sit on a backbone or base-pair line
+    D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
+      q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
+  }
+  const clear = (q, sz) => boxes.every(([p, z]) => Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
+    && dna.every(p => Math.abs(p[0] - q[0]) >= sz[0] / 2 + 8 || Math.abs(p[1] - q[1]) >= sz[1] / 2 + 8);
   for (const it of items) {
-    const lv = levels[it.side], half = along(it.size) / 2 + gap, free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
+    let A = arm(it.u), lv = lvOf(it.side, A.i), half = along(it.size, A) / 2 + gap; const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
     let n = 0, du = 0;
-    for (;; n++) { const f = slide(it).find(d => free(n, it.u + d)); if (f !== undefined) { du = f; break; } }
+    if (corner(it, A, 6, it.u) !== it.u) {
+      // Near the inside of a bend the rows of the two arms cross, and a deep stack would run far out along the
+      // halving line. Try the rows of both arms near the bend and keep the free place (checked on the page, names
+      // being upright) nearest what the name touches; rows further out cost a little
+      const b = P.filter(b => (b.vp < 0 ? 0 : 1) === it.side).sort((x, y) => Math.abs(x.up - it.u) - Math.abs(y.up - it.u))[0];
+      let best = null;
+      for (const dir of [-1, 1]) for (let k = 0; k < 12; k++) {
+        const A2 = arm(b.up + dir), h2 = along(it.size, A2) / 2 + gap, d = Y.bP + firstOf(A2) + k * stepOf(A2);
+        for (let u = b.up + dir * h2, j = 0; j < 160; j++, u += dir * 4) {
+          if (armOf(u) !== A2.i) break;
+          const q = XY(u, it.side === 0 ? -d : d), cost = Math.hypot(q[0] - it.at[0], q[1] - it.at[1]) + k * 6;
+          if (best && cost >= best.cost || !clear(q, it.size)) continue;
+          best = {cost, k, u, lv: lvOf(it.side, A2.i), half: h2, A: A2};
+        }
+      }
+      if (best) { n = best.k; du = best.u - it.u; lv = best.lv; half = best.half; A = best.A; }
+      else { n = 12; du = 0; }
+    } else for (;; n++) { const f = slide(it, A).find(d => { const u = corner(it, A, n, it.u + d), v = Y.bP + firstOf(A) + n * stepOf(A);
+      return armOf(u) === A.i && free(n, u) && (!P.length || clear(XY(u, it.side === 0 ? -v : v), it.size)); }); if (f !== undefined) { du = corner(it, A, n, it.u + f) - it.u; break; } }
     (lv[n] ||= []).push([it.u + du - half, it.u + du + half]);
-    const d = Y.bP + first + n * step;
-    S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d);
+    const d = Y.bP + firstOf(A) + n * stepOf(A);
+    S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d); boxes.push([S.pos[it.k], it.size]);
   }
+  if (P.length) unclash(items.map(it => it.k), [...by.keys()]);
+}
+// In a bent drawing the rows made along the straight helix are turned with their arm: names of the inner side
+// run into the other arm and stacks collide at the corner. Settle them on the page: each name is pulled to the
+// place given above and pushed off the other names and the nucleotides (only names laid out now move)
+function unclash(news, all) {
+  const R = resByKey(), mv = new Set(news), pad = 5, m = 8;
+  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => ({k, ideal: S.pos[k].slice(), p: S.pos[k].slice(), sz: labelSize(R.get(k)), fixed: !mv.has(k)}));
+  if (!items.some(a => !a.fixed)) return;
+  const pts = [];
+  D.nts.forEach((nt, i) => { if (!G.where[i]) return; for (const part of ['P', 'S', 'B']) { if (part === 'P' && !nt.hasP) continue; const q = ntPoint(i, part); if (q) pts.push(q); } });
+  for (let it = 0; it < 300; it++) {
+    for (const a of items) if (!a.fixed) { a.p[0] += (a.ideal[0] - a.p[0]) * 0.02; a.p[1] += (a.ideal[1] - a.p[1]) * 0.02; }
+    for (let x = 0; x < items.length; x++) for (let y = x + 1; y < items.length; y++) {
+      const a = items[x], b = items[y]; if (a.fixed && b.fixed) continue;
+      const ox = (a.sz[0] + b.sz[0]) / 2 + pad - Math.abs(a.p[0] - b.p[0]), oy = (a.sz[1] + b.sz[1]) / 2 + pad - Math.abs(a.p[1] - b.p[1]);
+      if (ox <= 0 || oy <= 0) continue;
+      const wa = a.fixed ? 0 : b.fixed ? 1 : 0.5, wb = 1 - wa;
+      if (ox < oy) { const s = Math.sign(a.p[0] - b.p[0]) || 1; a.p[0] += s * ox * wa; b.p[0] -= s * ox * wb; }
+      else { const s = Math.sign(a.p[1] - b.p[1]) || 1; a.p[1] += s * oy * wa; b.p[1] -= s * oy * wb; }
+    }
+    for (const a of items) if (!a.fixed) for (const q of pts) {
+      const ox = a.sz[0] / 2 + m - Math.abs(a.p[0] - q[0]), oy = a.sz[1] / 2 + m - Math.abs(a.p[1] - q[1]);
+      if (ox <= 0 || oy <= 0) continue;
+      if (ox < oy) a.p[0] += (Math.sign(a.p[0] - q[0]) || 1) * ox; else a.p[1] += (Math.sign(a.p[1] - q[1]) || 1) * oy;
+    }
+  }
+  items.forEach(a => { if (!a.fixed) S.pos[a.k] = a.p; });
 }
 
 /* ---------- drawing ---------- */
@@ -494,6 +576,7 @@ function draw(noFit) {
   if (!D) return;
   root = el('g', {'font-family': FONT}, svg);
   lineIndex = new Map();
+  if (G) G.bendPlan = null;     // set again by the unrolled views; the other views are never bent
   if (isLig()) drawLig(); else if (isPP()) drawPP(); else if (isAx()) drawAxis(); else if (isDp()) drawDp(); else drawLadder();
   // lines that cross the nucleic acid (or the ligand) stay visible when drawn over it; residue names stay on top
   const gI = root.querySelector('#interactions'), gR = root.querySelector('#residues');
@@ -502,7 +585,7 @@ function draw(noFit) {
   infoUpdate();
 }
 function drawLadder() {
-  ladderSizes();
+  ladderSizes(); G.bendPlan = bendPlan();
   const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
   autoPlace(csP, true);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
@@ -550,8 +633,10 @@ function drawLadder() {
     if (S.opt.legend) dpLegend(csL, R, shownRes, at);
   } else {
     const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
-    legends(csL, R, shownRes, [xs[0], v1 + 24]);
-    if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, v1 + 24]);
+    // a bent drawing may reach below the residue rows, so the legends go under everything drawn
+    let y = v1 + 24; if (G.bendPlan && G.bendPlan.length) { const bb = root.getBBox(); y = bb.y + bb.height + 24; }
+    legends(csL, R, shownRes, [xs[0], y]);
+    if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, y]);
   }
 }
 function legends(cs, R, shownRes, at) {
@@ -630,8 +715,34 @@ const DOM_DEF = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9
 const vert = () => S.opt.kind === 'dpV' || S.opt.kind === 'ladderV';
 // the boxed-name layout of the unrolled view ("2"), horizontal ('ladder', its old name) or on end
 const isLad = () => S.opt.kind === 'ladder' || S.opt.kind === 'ladderV';
-const XY = (u, v) => vert() ? [v, u] : [u, v];
-const UV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
+/* the unrolled views are drawn in (u, v): u along the helix, v across it. With "follow the structure's bends" on, the
+   arms beyond each bend are turned about a pivot on the inner edge of the duplex (G.bendPlan, from bendPlan()), so
+   everything placed through XY bends with them and the inner edge does not overlap; UV undoes it for placement */
+const XY0 = (u, v) => vert() ? [v, u] : [u, v];
+function bendUV(u, v) {
+  const P = G && G.bendPlan; if (!P || !P.length) return [u, v];
+  let x = u, y = v;
+  for (let k = P.length - 1; k >= 0; k--) {
+    const b = P[k]; if (u <= b.up) continue;
+    const dx = x - b.up, dy = y - b.vp, c = Math.cos(b.phi), sn = Math.sin(b.phi);
+    x = b.up + dx * c - dy * sn; y = b.vp + dx * sn + dy * c;
+  }
+  return [x, y];
+}
+function unbendUV(x, y) {
+  const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
+  // try the arm with the most turns applied first; a point belongs to the first arm whose region it lands in
+  for (let k = P.length; k >= 0; k--) {
+    let a = x, b = y;
+    for (let j = 0; j < k; j++) { const q = P[j], dx = a - q.up, dy = b - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
+    if ((k === P.length || a <= P[k].up) && (k === 0 || a > P[k - 1].up)) return [a, b];
+  }
+  return [x, y];
+}
+const XY = (u, v) => { const q = bendUV(u, v); return XY0(q[0], q[1]); };
+const UV = p => vert() ? unbendUV(p[1], p[0]) : unbendUV(p[0], p[1]);
+// how much the drawing is turned at (u, v), in screen degrees: for boxes that have to turn with their arm
+const turnAt = (u, v) => { const a = XY(u, v), b = XY(u + 1, v), a0 = XY0(u, v), b0 = XY0(u + 1, v); return (Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(b0[1] - a0[1], b0[0] - a0[0])) * 180 / Math.PI; };
 const isRNA = nt => /^[ACGUI]$/.test(nt.rn);
 // distances from the helix axis: sugar centre, the sugar's outer corners (C3′, C4′/C5′), phosphate
 const C144 = Math.cos(144 * Math.PI / 180), S144 = Math.sin(144 * Math.PI / 180);
@@ -857,8 +968,10 @@ function drawNA(gDNA, cs) {
     const w = G.where[n]; if (!w) return;
     const u = w.c * DP.W, s = w.row === 0 ? -1 : 1, g = el('g', {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`}, gNt), sc = strandColor(nt.ch);
     const part = (key, col, off) => touched.has(n + key) ? col : off;
-    const rectUV = (u0, u1, v0, v1, a) => { const p = XY(Math.min(u0, u1), Math.min(v0, v1)), q = XY(Math.max(u0, u1), Math.max(v0, v1));
-      return el('rect', {x: Math.min(p[0], q[0]).toFixed(1), y: Math.min(p[1], q[1]).toFixed(1), width: Math.abs(q[0] - p[0]).toFixed(1), height: Math.abs(q[1] - p[1]).toFixed(1), ...a}, g); };
+    // drawn upright about its centre, then turned with its arm when the duplex is bent
+    const rectUV = (u0, u1, v0, v1, a) => { const p = XY0(Math.min(u0, u1), Math.min(v0, v1)), q = XY0(Math.max(u0, u1), Math.max(v0, v1));
+      const w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, c = XY(uc, vc), t = turnAt(uc, vc);
+      return el('rect', {x: (c[0] - w / 2).toFixed(1), y: (c[1] - h / 2).toFixed(1), width: w.toFixed(1), height: h.toFixed(1), transform: Math.abs(t) > 0.05 ? `rotate(${t.toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)})` : '', ...a}, g); };
     // contacted nucleotides in their strand's colour (or each touched part in its own colour)
     const boxFill = strandFill ? (hit.has(n) ? tint(sc, 0.45) : tint(sc, 0.88)) : part('B', DPC.B, '#ffffff');
     rectUV(u - bu, u + bu, s * DP.off - bv, s * DP.off + bv, {rx: 4, fill: boxFill, stroke: strandFill ? sc : '#4b5563', 'stroke-width': 1, 'stroke-dasharray': G.partner[n] < 0 ? '3 2' : ''});
@@ -932,7 +1045,7 @@ function drawNA(gDNA, cs) {
 }
 function drawDp() {
   DOMS = parseDomains();
-  dpSizes();
+  dpSizes(); G.bendPlan = bendPlan();
   const R = resByKey(), cs = shownContacts();
   const br = bridges(cs), csP = withBridges(cs, br);
   autoPlaceDp(csP, true);
@@ -1160,6 +1273,20 @@ function dnaBends() {
     out.push({c0: a.cols[a.cols.length - 1], c1: b.cols[0], ang, bp: [a.cols.length, b.cols.length], dA: a.d, dB: b.d});
   }
   return (G.bends = out);
+}
+// the turns of the drawing for the bends: angle from the structure (or typed), turned towards the side the structure
+// turns to. Which side: the second arm's axis leans towards the top or the bottom strand of the pair before the bend
+function bendPlan() {
+  // the boxed-name views only for now: the graph views' name columns are not yet laid out along a bent helix
+  if (!S.opt.bend || !isLad()) return [];
+  const edge = vPho() + DP.pr;
+  return dnaBends().filter(b => b.ang >= 20).map((b, i) => {
+    const o = G.cols[b.c0], t = D.nts[o.t].xc1, bt = D.nts[o.b].xc1;
+    const across = t && bt ? sub3(t, bt) : null, lean = sub3(b.dB, scale3(b.dA, dot3(b.dB, b.dA)));
+    const sTop = across && dot3(lean, across) > 0 ? -1 : 1;      // -1: turns towards the top strand (v < 0)
+    const typed = i === 0 && S.opt.bendAng > 0 ? +S.opt.bendAng : null, ang = typed || b.ang;
+    return {up: (b.c0 + b.c1) / 2 * DP.W, vp: sTop * edge, phi: sTop * ang * Math.PI / 180, ang, side: sTop};
+  });
 }
 // where a bend is, in the figure's numbering: "+1/+4" (the last pair of one arm, the first of the next)
 const bendAt = (b, en) => { const [x, y] = [b.c0, b.c1].map(c => { const o = G.cols[c]; return ntNumber(o.t >= 0 ? o.t : o.b).replace('-', '−'); });
@@ -2152,6 +2279,7 @@ function panel() {
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
+    ${isLad() && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップの両側の二本鎖の軸の角度（「この図について」の「二本鎖の折れ」）だけ、図の二本鎖を折ります。折れる向きも構造に合わせます', 'Bends the drawn duplex by the angle between the arms on either side of a nick or gap (the duplex bend in "About this figure"), towards the side the structure bends to')}"><label><input type="checkbox" id="oBend"${o.bend ? ' checked' : ''}> ${L('構造に合わせて折る', 'Bend as in the structure')}</label>${o.bend ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
@@ -2259,6 +2387,9 @@ $('#side').addEventListener('change', e => {
   switch (t.id) {
     case 'oKind': return setKind(t.value);
     case 'oPlace': o.place = t.value; relayout(); return redraw();
+    // bending moves every name, so the automatic layout starts again (names moved by hand stay)
+    case 'oBend': o.bend = t.checked; relayout(); panel(); return redraw();
+    case 'oBendAng': o.bendAng = +t.value || 0; relayout(); return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
