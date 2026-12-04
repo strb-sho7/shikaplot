@@ -164,6 +164,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point
   under the pointer stays put: scroll, or `figView` in full screen). Arm and helix drags keep names with `keepArms()`
   (a residue goes with the arm of the nucleotides it touches, strand-end labels with their end, legends stay).
+  Nucleotides shifted by hand: `S.ntAdj[kind][ch:rs+ic] = [du, dv]` in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
+  to every part drawn in `drawNA` and to `dpPoint`, `sugarCorner`, `c5Path`, `o2Point`, `pentaUV(…, n)` (so lines follow); each nucleotide
+  `<g>` has `data-drag="__nt:<n>"` (drag: `drag.nt` without `drag.route`; Shift = across only; two quick presses reset; names are not laid out
+  again). Cleared by `#bResetAll` and by the options that rebuild the helices.
   Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
