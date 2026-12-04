@@ -96,7 +96,12 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
   across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix;
   segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
-  Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` struct | flat),
+  Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
+  struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column
+  segment with `link: true`). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
+  (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the side the strand leaves from, flip and shift by cost;
+  room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
+  `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then
   `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used
   by `bendPlan`; `unbendUV` then picks the nearest helix axis; corners, steps and bend text skip them). Handles `segHandles`
   (`__seg:<k>:m|r`), `segResetArm`, `#bSegReset`. `segMain` places a residue by the helix it touches most; `autoPlaceDp`
