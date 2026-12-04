@@ -267,8 +267,23 @@ function buildLadder() {
     }
   }
   chs.forEach(c => { if (!(c in row)) row[c] = 0; });
-  const top = chs.filter(c => row[c] === 0).flatMap(c => byCh.get(c));
-  const bot = chs.filter(c => row[c] === 1).flatMap(c => byCh.get(c)).reverse();     // drawn 3'→5', left to right
+  // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
+  // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
+  // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
+  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
+  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
+  const order = side => {
+    const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
+    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
+    const ks = new Map(rows[side].map(c => [c, key(c)]));
+    // chains with no partner keep their place at the end
+    rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
+  };
+  if (rows[0].length > 1 || rows[1].length > 1) {
+    const more = rows[0].length >= rows[1].length ? 0 : 1;
+    order(1 - more); order(more); order(1 - more); order(more);
+  }
+  const [top, bot] = lists();     // bottom drawn 3'→5', left to right
   const cols = top.map(i => ({t: i, b: -1}));
   const colObj = new Map(top.map((i, k) => [i, cols[k]]));
   for (const i of bot) { const j = partner[i]; if (j >= 0 && colObj.has(j) && colObj.get(j).b < 0) { colObj.get(j).b = i; colObj.set(i, colObj.get(j)); } }
