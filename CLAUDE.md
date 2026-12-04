@@ -92,6 +92,15 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   read on the straight helix (`unbent(f)`). Graph views: `autoPlaceDp` limits each name to its arm (`cornerLim`: inside
   a bend, its side of the halving line; `pack1D` takes `lo`/`hi`), and `drawDp` turns names with their arm (`turnAt`),
   flipped by 180° where they would read upside down.
+- Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
+  ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
+  across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix;
+  segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
+  Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` struct | flat),
+  `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used
+  by `bendPlan`; `unbendUV` then picks the nearest helix axis; corners, steps and bend text skip them). Handles `segHandles`
+  (`__seg:<k>:m|r`), `segResetArm`, `#bSegReset`. `segMain` places a residue by the helix it touches most; `autoPlaceDp`
+  packs names helix by helix. Strand ends in `drawNA` have their own branch. `ntNumber` uses residue numbers.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,

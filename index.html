@@ -233,57 +233,9 @@ function freshLayout(old) {
 }
 
 /* ---------- the ladder: which strand goes on top, and the columns ---------- */
-function buildLadder() {
-  const nts = D.nts, partner = new Array(nts.length).fill(-1);
-  const all = new Map();
-  nts.forEach((n, i) => { if (!all.has(n.ch)) all.set(n.ch, []); all.get(n.ch).push(i); });
-  // duplexes: chains joined by base pairs; a structure with two DNA duplexes (two copies in the asymmetric unit)
-  // is drawn one duplex at a time, as DNAproDB does
-  // two chains belong to one duplex when at least two pairs join them (one pair between the overhanging ends of two
-  // duplexes stacked end to end, as in 1TRO, does not join them)
-  const link = new Map([...all.keys()].map(c => [c, new Set([c])])), npair = new Map();
-  D.pairs.forEach(([i, j]) => { const k = [nts[i].ch, nts[j].ch].sort().join('\u0000'); npair.set(k, (npair.get(k) || 0) + 1); });
-  for (const [k, v] of npair) { const [a, b] = k.split('\u0000'); if (v >= 2 || a === b) { link.get(a).add(b); link.get(b).add(a); } }
-  const dups = [], seen = new Set();
-  for (const c of all.keys()) {
-    if (seen.has(c)) continue;
-    const comp = [], st = [c]; seen.add(c);
-    while (st.length) { const x = st.pop(); comp.push(x); for (const y of link.get(x)) if (!seen.has(y)) { seen.add(y); st.push(y); } }
-    dups.push(comp.sort());
-  }
-  if (!(S.opt.dup >= 0 && S.opt.dup < dups.length)) S.opt.dup = 0;
-  const byCh = new Map(dups[S.opt.dup].map(c => [c, all.get(c)]));
-  const chs = [...byCh.keys()];
-  D.pairs.forEach(([i, j]) => { if (byCh.has(nts[i].ch) && byCh.has(nts[j].ch)) { partner[i] = j; partner[j] = i; } });
-  if (!chs.includes(S.opt.top)) S.opt.top = chs[0];
-  // rows by pairing: the strand on top, the strands paired with it below, and so on
-  const row = {[S.opt.top]: 0}, queue = [S.opt.top];
-  while (queue.length) {
-    const c = queue.shift();
-    for (const i of byCh.get(c)) {
-      const j = partner[i]; if (j < 0) continue;
-      const c2 = nts[j].ch;
-      if (!(c2 in row)) { row[c2] = 1 - row[c]; queue.push(c2); }
-    }
-  }
-  chs.forEach(c => { if (!(c in row)) row[c] = 0; });
-  // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
-  // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
-  // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
-  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
-  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
-  const order = side => {
-    const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
-    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
-    const ks = new Map(rows[side].map(c => [c, key(c)]));
-    // chains with no partner keep their place at the end
-    rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
-  };
-  if (rows[0].length > 1 || rows[1].length > 1) {
-    const more = rows[0].length >= rows[1].length ? 0 : 1;
-    order(1 - more); order(more); order(1 - more); order(more);
-  }
-  const [top, bot] = lists();     // bottom drawn 3'→5', left to right
+// the columns of one ladder: the top strand 5′→3′ left to right, the bottom one listed 3′→5′; each bottom nucleotide
+// goes under its partner
+function ladderCols(top, bot, partner) {
   const cols = top.map(i => ({t: i, b: -1}));
   const colObj = new Map(top.map((i, k) => [i, cols[k]]));
   for (const i of bot) { const j = partner[i]; if (j >= 0 && colObj.has(j) && colObj.get(j).b < 0) { colObj.get(j).b = i; colObj.set(i, colObj.get(j)); } }
@@ -312,19 +264,286 @@ function buildLadder() {
       cols.splice(at, 0, ...rest.map(i => ({t: -1, b: i})));
     }
   }
+  return cols;
+}
+function buildLadder() {
+  const nts = D.nts, partner = new Array(nts.length).fill(-1);
+  const all = new Map();
+  nts.forEach((n, i) => { if (!all.has(n.ch)) all.set(n.ch, []); all.get(n.ch).push(i); });
+  // duplexes: chains joined by base pairs; a structure with two DNA duplexes (two copies in the asymmetric unit)
+  // is drawn one duplex at a time, as DNAproDB does
+  // two chains belong to one duplex when at least two pairs join them (one pair between the overhanging ends of two
+  // duplexes stacked end to end, as in 1TRO, does not join them)
+  const link = new Map([...all.keys()].map(c => [c, new Set([c])])), npair = new Map();
+  D.pairs.forEach(([i, j]) => { const k = [nts[i].ch, nts[j].ch].sort().join('\u0000'); npair.set(k, (npair.get(k) || 0) + 1); });
+  for (const [k, v] of npair) { const [a, b] = k.split('\u0000'); if (v >= 2 || a === b) { link.get(a).add(b); link.get(b).add(a); } }
+  const dups = [], seen = new Set();
+  for (const c of all.keys()) {
+    if (seen.has(c)) continue;
+    const comp = [], st = [c]; seen.add(c);
+    while (st.length) { const x = st.pop(); comp.push(x); for (const y of link.get(x)) if (!seen.has(y)) { seen.add(y); st.push(y); } }
+    dups.push(comp.sort());
+  }
+  if (!(S.opt.dup >= 0 && S.opt.dup < dups.length)) S.opt.dup = 0;
+  const byCh = new Map(dups[S.opt.dup].map(c => [c, all.get(c)]));
+  const chs = [...byCh.keys()];
+  D.pairs.forEach(([i, j]) => { if (byCh.has(nts[i].ch) && byCh.has(nts[j].ch)) { partner[i] = j; partner[j] = i; } });
+  if (!chs.includes(S.opt.top)) S.opt.top = chs[0];
+  // rows by pairing: the strand on top, the strands paired with it below, and so on
+  const row = {[S.opt.top]: 0}, queue = [S.opt.top];
+  // a strand paired with itself (a stem-loop) or three strands paired round in a ring cannot be put on two rows: the
+  // nucleic acid is then drawn helix by helix (buildHelices)
+  let clash = false;
+  while (queue.length) {
+    const c = queue.shift();
+    for (const i of byCh.get(c)) {
+      const j = partner[i]; if (j < 0) continue;
+      const c2 = nts[j].ch;
+      if (!(c2 in row)) { row[c2] = 1 - row[c]; queue.push(c2); } else if (row[c2] === row[c]) clash = true;
+    }
+  }
+  const H = buildHelices(byCh, dups), nHel = H.segs.filter(g => g.h).length;
+  if ((S.opt.multi ?? clash) && (nHel > 1 || clash)) { G = H; G.clash = clash; G.nHel = nHel; return; }
+  chs.forEach(c => { if (!(c in row)) row[c] = 0; });
+  // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
+  // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
+  // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
+  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
+  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
+  const order = side => {
+    const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
+    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
+    const ks = new Map(rows[side].map(c => [c, key(c)]));
+    // chains with no partner keep their place at the end
+    rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
+  };
+  if (rows[0].length > 1 || rows[1].length > 1) {
+    const more = rows[0].length >= rows[1].length ? 0 : 1;
+    order(1 - more); order(more); order(1 - more); order(more);
+  }
+  const [top, bot] = lists();     // bottom drawn 3'→5', left to right
+  const cols = ladderCols(top, bot, partner);
   const where = new Array(nts.length);
   cols.forEach((o, c) => { if (o.t >= 0) where[o.t] = {c, row: 0}; if (o.b >= 0) where[o.b] = {c, row: 1}; });
   if (S.opt.plus1 < 0 || S.opt.plus1 >= cols.length) S.opt.plus1 = Math.ceil(cols.length / 2);
   const ptype = new Array(nts.length).fill('');
   D.pairs.forEach(([i, j, t]) => { if (partner[i] === j) ptype[i] = ptype[j] = t || 'wc'; });
-  G = {cols, where, partner, ptype, byCh, row, chs, dups};
+  G = {cols, where, partner, ptype, byCh, row, chs, dups, clash, nHel};
+}
+/* ---------- several helices in one figure ----------
+   A stem-loop, a three-way junction or a guide RNA with its target DNA (as in Cas9) cannot be drawn as one ladder of
+   two strands. Here the nucleic acid is cut into helices: runs of stacked base pairs, kept together over a mismatch,
+   a bulge or a small internal loop. Each helix is a short ladder of its own (ladderCols); a hairpin loop closes its
+   right end, and single-stranded runs between helices continue the row they leave (or, for a 5′ tail, the one they
+   join). The ladders follow each other along u with a gap, and each is placed on the page by a transform of its own
+   (segPlan), made with the bend machinery: every helix is an "arm". */
+const SEG_GAP = 3, SEG_LOOSE = 3;
+function buildHelices(byCh, dups) {
+  const nts = D.nts, N = nts.length, inSet = new Set([...byCh.values()].flat());
+  const chOf = new Map(), pos = new Array(N).fill(-1);
+  for (const [ch, list] of byCh) list.forEach((n, k) => { chOf.set(n, ch); pos[n] = k; });
+  const pr = new Array(N).fill(-1), ty = new Array(N).fill('');
+  D.pairs.forEach(([i, j, t]) => { if (inSet.has(i) && inSet.has(j) && pr[i] < 0 && pr[j] < 0) { pr[i] = j; pr[j] = i; ty[i] = ty[j] = t || 'wc'; } });
+  const listOf = n => byCh.get(chOf.get(n));
+  const c1 = n => nts[n].xc1, near = (a, b) => c1(a) && c1(b) && Math.hypot(...sub3(c1(a), c1(b))) < 12;
+  // the next paired nucleotide 3′ of n (dir 1) or 5′ of it (dir −1), across at most SEG_LOOSE unpaired ones; across
+  // a nick it may be in another strand whose end is close in space
+  const step = (n, dir) => {
+    const L = listOf(n);
+    let k = pos[n] + dir, skip = 0;
+    for (; k >= 0 && k < L.length; k += dir) { if (pr[L[k]] >= 0) return {n: L[k], skip}; if (++skip > SEG_LOOSE) return null; }
+    // the end of the strand: another strand starting (or ending) next to it
+    for (const [, M] of byCh) {
+      if (M === L) continue;
+      const ks = dir > 0 ? M.map((x, q) => q) : M.map((x, q) => M.length - 1 - q);
+      let sk = skip;
+      for (const q of ks) { if (pr[M[q]] >= 0) { if (sk <= SEG_LOOSE && near(n, M[q])) return {n: M[q], skip: sk, nick: true}; break; } if (++sk > SEG_LOOSE) break; }
+    }
+    return null;
+  };
+  // the stretch of a strand from a to b (5′→3′), across a nick if they lie in two strands
+  const path = (a, b) => {
+    const A = listOf(a), B = listOf(b);
+    if (A === B) return A.slice(pos[a], pos[b] + 1);
+    return A.slice(pos[a]).concat(B.slice(0, pos[b] + 1));
+  };
+  const hel = new Array(N).fill(-1), helices = [];
+  // helices grow from their 5′-most pair, taken in the order of the nucleotides
+  const order = [...inSet].sort((a, b) => a - b);
+  for (const a0 of order) {
+    const b0 = pr[a0];
+    if (b0 < 0 || hel[a0] >= 0 || b0 < a0) continue;
+    const ps = [[a0, b0]], used = new Set([a0, b0]);
+    for (;;) {
+      const [a, b] = ps[ps.length - 1], na = step(a, 1), nb = step(b, -1);
+      // (across a nick the step could run on into the helix's own other strand and round again)
+      if (!na || !nb || pr[na.n] !== nb.n || hel[na.n] >= 0 || used.has(na.n) || used.has(nb.n) || na.n === nb.n) break;
+      used.add(na.n); used.add(nb.n);
+      // within one strand the next pair has to stay inside the loop closed by this one
+      if (chOf.get(na.n) === chOf.get(nb.n) && !(na.n < nb.n)) break;
+      ps.push([na.n, nb.n]);
+    }
+    // a lone pair is not a helix (a tertiary pair, or a pair of two overhangs): its bases stay unpaired in the drawing
+    if (ps.length < 2) continue;
+    const h = {i: helices.length, ps, top: path(ps[0][0], ps[ps.length - 1][0]), bot: path(ps[ps.length - 1][1], ps[0][1])};
+    // a hairpin's two halves would overlap if the stretch between them were taken in: it is cut at the loop
+    h.top.concat(h.bot).forEach(n => { hel[n] = h.i; });
+    helices.push(h);
+  }
+  const partner = new Array(N).fill(-1), ptype = new Array(N).fill('');
+  for (const h of helices) for (const [a, b] of h.ps) { partner[a] = b; partner[b] = a; ptype[a] = ptype[b] = ty[a]; }
+  helices.forEach(h => Object.assign(h, {lt: [], lb: [], rt: [], rb: []}));
+  const segs = helices.map(h => ({h, kind: 'helix'}));
+  // single-stranded runs: each continues a row of the helix it leaves or joins
+  const first = h => h.top[0], lastT = h => h.top[h.top.length - 1], firstB = h => h.bot[0], lastB = h => h.bot[h.bot.length - 1];
+  for (const [ch, L] of byCh) {
+    let k = 0;
+    while (k < L.length) {
+      if (hel[L[k]] >= 0) { k++; continue; }
+      let e = k; while (e + 1 < L.length && hel[L[e + 1]] < 0) e++;
+      const run = L.slice(k, e + 1), p = k > 0 ? L[k - 1] : -1, q = e + 1 < L.length ? L[e + 1] : -1;
+      const hp = p >= 0 ? helices[hel[p]] : null, hq = q >= 0 ? helices[hel[q]] : null;
+      // after the top strand's 3′ end (on to the right), or the bottom strand's 3′ end (on to the left)
+      const outOf = (h, n) => !h ? null : n === lastT(h) && !h.rt.length ? 'rt' : n === lastB(h) && !h.lb.length ? 'lb' : null;
+      // before the top strand's 5′ end (from the left), or the bottom strand's 5′ end (from the right)
+      const into = (h, n) => !h ? null : n === first(h) && !h.lt.length ? 'lt' : n === firstB(h) && !h.rb.length ? 'rb' : null;
+      if (hp && hp === hq && p === lastT(hp) && q === firstB(hp)) {
+        // a hairpin loop: half along the top row, half back along the bottom row, round the end of the helix
+        const m = Math.ceil(run.length / 2); hp.rt = run.slice(0, m); hp.rb = run.slice(m); hp.loop = run.length;
+      } else {
+        const a = outOf(hp, p), b = into(hq, q);
+        // a long linker is shared between the two helices it joins
+        const cut = a && b ? Math.ceil(run.length / 2) : a ? run.length : 0;
+        if (a) hp[a] = run.slice(0, cut);
+        if (b) hq[b] = run.slice(cut);
+        if (!a && !b) segs.push({kind: 'ss', run});
+      }
+      run.forEach(n => { hel[n] = -2; });
+      k = e + 1;
+    }
+  }
+  // the columns of each segment, one after the other with a gap
+  const cols = [];
+  // the longest helix first: it stays where it is and the others are placed around it
+  segs.sort((x, y) => (y.h ? y.h.ps.length : 0) - (x.h ? x.h.ps.length : 0));
+  segs.forEach((g, si) => {
+    if (si) for (let q = 0; q < SEG_GAP; q++) cols.push({t: -1, b: -1});
+    g.c0 = cols.length;
+    if (g.kind === 'ss') { g.run.forEach(n => cols.push({t: n, b: -1})); g.c1 = cols.length - 1; return; }
+    const h = g.h, nl = Math.max(h.lt.length, h.lb.length), core = ladderCols(h.top, h.bot.slice().reverse(), partner);
+    const left = Array.from({length: nl}, () => ({t: -1, b: -1}));
+    h.lt.forEach((n, j) => { left[nl - h.lt.length + j].t = n; });
+    h.lb.forEach((n, j) => { left[nl - 1 - j].b = n; });
+    const nr = Math.max(h.rt.length, h.rb.length), right = Array.from({length: nr}, () => ({t: -1, b: -1}));
+    h.rt.forEach((n, j) => { right[j].t = n; });
+    h.rb.forEach((n, j) => { right[h.rb.length - 1 - j].b = n; });
+    cols.push(...left, ...core, ...right);
+    g.c1 = cols.length - 1; g.core = [g.c0 + nl, g.c0 + nl + core.length - 1];
+  });
+  const where = new Array(N);
+  cols.forEach((o, c) => { if (o.t >= 0) where[o.t] = {c, row: 0}; if (o.b >= 0) where[o.b] = {c, row: 1}; });
+  const chs = [...byCh.keys()], row = Object.fromEntries(chs.map(c => [c, 0]));
+  segs.forEach((g, i) => { g.i = i; g.name = segName(g); });
+  return {cols, where, partner, ptype, byCh, row, chs, dups, segs, bends: []};
+}
+// a residue touching several helices is placed by the one it touches most (typed interactions count more): its
+// contacts with that helix
+function segMain(list) {
+  if (!G.segs) return list;
+  const segOf = c => { const w = G.where[c.n]; return w ? G.segs.findIndex(g => w.c >= g.c0 && w.c <= g.c1) : -1; };
+  const sc = new Map(); list.forEach(c => { const k = segOf(c); sc.set(k, (sc.get(k) || 0) + (c.t === 'cont' ? 1 : 3)); });
+  const best = [...sc].sort((a, b) => b[1] - a[1])[0][0];
+  return list.filter(c => segOf(c) === best);
+}
+// "B1–20 : C9–28" for a helix (5′ ends of both strands first), "B55–56" for a single-stranded run
+function segName(g) {
+  const nt = n => D.nts[n], span = list => { const a = nt(list[0]), z = nt(list[list.length - 1]);
+    return a.ch === z.ch ? `${a.ch}${a.rs}${a.ic}–${z.rs}${z.ic}` : `${a.ch}${a.rs}${a.ic}–${z.ch}${z.rs}${z.ic}`; };
+  if (g.kind === 'ss') return span(g.run);
+  return `${span(g.h.top)} : ${span(g.h.bot)}`;
+}
+// Where each segment goes, as in the structure: its centre and axis projected on the plane the nucleic acid spreads
+// most in, scaled so a base step is a column; segments that would overlap (with room for the residue names) are
+// pushed apart. With "aligned" every segment keeps the first one's direction. Rotations and shifts made by hand
+// (S.segAdj, per layout) are added. Returns per segment {u0 (middle in u), x, y (page u, v), th}
+const segAdjOf = () => ((S.segAdj ||= {})[S.opt.kind] ||= []);
+function segBase() {
+  const key = [S.opt.kind, DP.W, vPho(), S.opt.segDir || 'struct'].join('|');
+  if (G.segBase && G.segBase.key === key) return G.segBase.list;
+  const nts = D.nts, V = vert(), segs = G.segs;
+  const geo = segs.map(g => {
+    const ns = []; for (let c = g.c0; c <= g.c1; c++) { const o = G.cols[c]; if (o.t >= 0) ns.push(o.t); if (o.b >= 0) ns.push(o.b); }
+    const pts = ns.map(n => nts[n].xc1).filter(Boolean), ctr = pts.length ? scale3(pts.reduce(add3), 1 / pts.length) : null;
+    // along the drawing: from the first column's middle to the last one's
+    const mid = (cA, cB, dir) => { for (let c = cA; c !== cB + dir; c += dir) { const o = G.cols[c]; const q = [o.t, o.b].filter(n => n >= 0).map(n => nts[n].xc1).filter(Boolean); if (q.length) return scale3(q.reduce(add3), 1 / q.length); } return null; };
+    const [a, b] = g.core || [g.c0, g.c1], p0 = mid(a, b, 1), p1 = mid(b, a, -1);
+    return {ctr, d: p0 && p1 && Math.hypot(...sub3(p1, p0)) > 1 ? norm3(sub3(p1, p0)) : null, um: (g.c0 + g.c1) / 2 * DP.W, len: (g.c1 - g.c0 + 1) * DP.W};
+  });
+  const ok = geo.filter(q => q.ctr);
+  const pl = ok.length >= 3 ? mainAxes(ok.flatMap(q => q.d ? [add3(q.ctr, scale3(q.d, 10)), add3(q.ctr, scale3(q.d, -10))] : [q.ctr]))
+    : mainAxes([...G.byCh.values()].flat().map(n => nts[n].xc1).filter(Boolean));
+  const sc = DP.W / 3.2, proj = p => [dot3(sub3(p, pl.c), pl.e1) * sc, dot3(sub3(p, pl.c), pl.e2) * sc];
+  // on the page; the on-end views swap x and y, so the page angle α is turned into θ = 90° − α there
+  let list = geo.map((q, i) => {
+    const c = q.ctr ? proj(q.ctr) : [0, i * 200], dd = q.d ? [dot3(q.d, pl.e1), dot3(q.d, pl.e2)] : [1, 0];
+    return {u0: q.um, len: q.len, x: c[0], y: c[1], a: Math.atan2(dd[1], dd[0])};
+  });
+  // the first (longest) helix lies along the page: everything is turned with it
+  const a0 = list[0].a, r0 = V ? Math.PI / 2 - a0 : -a0;
+  list.forEach(s => { const x = s.x * Math.cos(r0) - s.y * Math.sin(r0), y = s.x * Math.sin(r0) + s.y * Math.cos(r0); s.x = x; s.y = y; s.a += r0; });
+  if ((S.opt.segDir || 'struct') === 'flat') list.forEach(s => { s.a = list[0].a; });
+  // half the width each needs across: the duplex and a few rows of names
+  const H = vPho() + DP.pr + 60;
+  // overlap: each segment as a row of discs along its axis; overlapping discs of two segments push them apart
+  const discs = s => { const n = Math.max(1, Math.ceil(s.len / H)), out = []; for (let k = 0; k < n; k++) { const t = n === 1 ? 0 : (k / (n - 1) - 0.5) * (s.len - H); out.push([s.x + t * Math.cos(s.a), s.y + t * Math.sin(s.a)]); } return out; };
+  for (let it = 0; it < 300; it++) {
+    let moved = false;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const A = discs(list[i]), B = discs(list[j]);
+      let fx = 0, fy = 0;
+      for (const p of A) for (const q of B) {
+        const dx = q[0] - p[0], dy = q[1] - p[1], d = Math.hypot(dx, dy), need = 2 * H;
+        if (d < need) { const k = (need - d) / 2 + 0.5, ux = d > 1e-6 ? dx / d : 0, uy = d > 1e-6 ? dy / d : 1; fx += ux * k; fy += uy * k; }
+      }
+      if (fx || fy) { moved = true; const nA = A.length + B.length; fx /= Math.sqrt(nA); fy /= Math.sqrt(nA); list[i].x -= fx; list[i].y -= fy; list[j].x += fx; list[j].y += fy; }
+    }
+    if (!moved) break;
+  }
+  // in (u, v) of the page: the first segment stays where its columns are
+  const sw = p => V ? [p[1], p[0]] : p;
+  const s0 = list[0], [ox, oy] = sw([s0.x, s0.y]);
+  list = list.map(s => { const [x, y] = sw([s.x, s.y]); return {u0: s.u0, x: x - ox + s0.u0, y: y - oy, th: V ? Math.PI / 2 - s.a : s.a}; });
+  const t0 = list[0].th;
+  // turn all about the first so it stays upright in (u, v)
+  list = list.map(s => { const dx = s.x - s0.u0, c = Math.cos(-t0), sn = Math.sin(-t0); return {u0: s.u0, x: s0.u0 + dx * c - s.y * sn, y: dx * sn + s.y * c, th: s.th - t0}; });
+  G.segBase = {key, list};
+  return list;
+}
+function segPlace() {
+  const adj = segAdjOf();
+  return segBase().map((s, i) => { const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0)}; });
+}
+// the bend entries that put segment k where segPlace says: entry k−1 maps arm k's frame into arm k−1's
+function segPlan() {
+  const P = segPlace(), seg = G.segs;
+  // T_k(u, v) = R(th)·(u − u0, v) + (x, y), as [cos, sin, tx, ty]; the first is the identity
+  const T = P.map(s => { const c = Math.cos(s.th), sn = Math.sin(s.th); return [c, sn, s.x - c * s.u0, s.y - sn * s.u0]; });
+  const inv = ([c, sn, tx, ty]) => [c, -sn, -(c * tx + sn * ty), sn * tx - c * ty];
+  const mul = ([c1, s1, x1, y1], [c2, s2, x2, y2]) => [c1 * c2 - s1 * s2, s1 * c2 + c1 * s2, c1 * x2 - s1 * y2 + x1, s1 * x2 + c1 * y2 + y1];
+  const out = [];
+  for (let k = 1; k < P.length; k++) {
+    const M = mul(inv(T[k - 1]), T[k]), phi = Math.atan2(M[1], M[0]), up = (seg[k - 1].c1 + seg[k].c0) / 2 * DP.W;
+    // bendStep: pivot (up, 0) + R(phi)·(p − pivot) + (tu, tv) = R(phi)·p + (M[2], M[3])
+    out.push({up, vp: 0, phi, ang: 0, side: 0, seg: true, tu: M[2] - up + up * Math.cos(phi), tv: M[3] + up * Math.sin(phi)});
+  }
+  return out;
 }
 const colX = c => c * DP.W;
 // the ladder draws its nucleotides as the horizontal graph view does, so a point on one is the graph view's point
 function ntPoint(n, part, g) { return dpPoint(n, part, g); }
 function ntNumber(n) {
   const w = G.where[n], nt = D.nts[n];
-  if (S.opt.num !== 'rel') return `${nt.rs}${nt.ic}`;
+  if (S.opt.num !== 'rel' || G.segs) return `${nt.rs}${nt.ic}`;
   const k = w.c - S.opt.plus1, v = k >= 0 ? k + 1 : k;
   return (v > 0 ? '+' : '') + v + (w.row === 1 ? '′' : '');
 }
@@ -448,8 +667,9 @@ function autoPlace(cs, keep) {
   const stepOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? w + 10 : S.opt.font + 12, V ? S.opt.font + 12 : w + 10); };
   const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? 26 + w / 2 : 34, V ? 34 : 26 + w / 2); };
   const items = [];
-  for (const [k, list] of by) {
+  for (let [k, list] of by) {
     if (keep && S.pos[k]) continue;
+    list = segMain(list);
     // u from the straight helix: on the outside of a bend a page point may lie in reach of both arms
     const pts = unbent(() => list.map(c => UV(ntPoint(c.n, c.part))));
     const u = pts.reduce((s, p) => s + p[0], 0) / pts.length;
@@ -475,7 +695,7 @@ function autoPlace(cs, keep) {
   // halving the corner, so names further out start further from the bend rather than running into the other arm
   const corner = (it, A, n, u) => {
     for (const b of P) {
-      if ((b.vp < 0 ? 0 : 1) !== it.side) continue;
+      if (b.seg || (b.vp < 0 ? 0 : 1) !== it.side) continue;
       const t = Math.tan((Math.PI - b.ang * Math.PI / 180) / 2);
       const md = along(it.size, A) / 2 + gap + (firstOf(A) + n * stepOf(A) + across(it.size, A) / 2) / Math.max(t, 0.2);
       if (Math.abs(u - b.up) < md) u = u > b.up ? b.up + md : b.up - md;
@@ -499,7 +719,7 @@ function autoPlace(cs, keep) {
       // Near the inside of a bend the rows of the two arms cross, and a deep stack would run far out along the
       // halving line. Try the rows of both arms near the bend and keep the free place (checked on the page, names
       // being upright) nearest what the name touches; rows further out cost a little
-      const b = P.filter(b => (b.vp < 0 ? 0 : 1) === it.side).sort((x, y) => Math.abs(x.up - it.u) - Math.abs(y.up - it.u))[0];
+      const b = P.filter(b => !b.seg && (b.vp < 0 ? 0 : 1) === it.side).sort((x, y) => Math.abs(x.up - it.u) - Math.abs(y.up - it.u))[0];
       let best = null;
       for (const dir of [-1, 1]) for (let k = 0; k < 12; k++) {
         const A2 = arm(b.up + dir), h2 = along(it.size, A2) / 2 + gap, d = Y.bP + firstOf(A2) + k * stepOf(A2);
@@ -625,7 +845,7 @@ function drawLadder() {
   // the centre line between −1 and +1, across the helix
   const vs = shownRes.map(k => UV(S.pos[k])[1]);
   const v0 = Math.min(Y.tP - 30, ...vs) - 6, v1 = Math.max(Y.bP + 30, ...vs) + 6, um = colX(S.opt.plus1) - DP.W / 2;
-  if (S.opt.num === 'rel' && S.opt.mid) { const a = XY(um, v0), b = XY(um, v1); el('line', {x1: a[0], x2: b[0], y1: a[1], y2: b[1], stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA); }
+  if (S.opt.num === 'rel' && S.opt.mid && !G.segs) { const a = XY(um, v0), b = XY(um, v1); el('line', {x1: a[0], x2: b[0], y1: a[1], y2: b[1], stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA); }
   const csL = br.length ? cs.concat({t: 'metal'}) : cs;
   // legends below a horizontal ladder, to the right of one on end
   if (vert()) {
@@ -744,6 +964,7 @@ function armLocal(x, y, k) {
 // it); double-click puts it back. Not part of the figure: left out of SVG, PNG and PowerPoint files
 const BEND_HL = () => 2.5 * DP.W;
 function bendHandles(parent) {
+  if (G.segs) return segHandles(parent);
   (G.bendPlan || []).forEach((b, i) => {
     const q = XY0(...bendArm(b.up + BEND_HL(), 0, i + 1)), step = b.tu != null;
     const g = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__bend:${i}`}, parent);
@@ -751,6 +972,21 @@ function bendHandles(parent) {
     el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, g, step ? '✥' : '↻');
     el('title', {}, g, step ? L('ドラッグで折れの先の二本鎖を動かす（ダブルクリックで元に戻す）', 'Drag to move the arm beyond the bend (double-click to reset)')
       : L('ドラッグで折れの先の二本鎖を回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'Drag to turn the arm beyond the bend (Shift: 15° steps; double-click to reset)'));
+  });
+}
+// each helix after the first has two handles: ✥ in its middle moves it, ↻ beyond its right end turns it about its middle
+function segHandles(parent) {
+  G.segs.forEach((g, k) => {
+    if (!k) return;
+    const u0 = (g.c0 + g.c1) / 2 * DP.W;
+    for (const [m, u, t] of [['m', u0, '✥'], ['r', g.c1 * DP.W + 1.4 * DP.W, '↻']]) {
+      const q = XY0(...bendArm(u, 0, k));
+      const h = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__seg:${k}:${m}`}, parent);
+      el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, h);
+      el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, h, t);
+      el('title', {}, h, `${g.name} — ` + (m === 'm' ? L('ドラッグで動かす（ダブルクリックで元に戻す）', 'drag to move (double-click to reset)')
+        : L('ドラッグで回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'drag to turn (Shift: 15° steps; double-click to reset)')));
+    }
   });
 }
 // a point drawn as part of arm k (0 = before the first bend), whichever side of the bends its u is on
@@ -765,6 +1001,8 @@ function unbendUV(x, y) {
     let a = x, b = y;
     for (let j = 0; j < k; j++) { const q = P[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
     const m = Math.min(k === P.length ? Infinity : P[k].up - a, k === 0 ? Infinity : a - P[k - 1].up);
+    // helices placed apart (segPlan): a point belongs to the one whose axis it is nearest
+    if (P[0].seg) { const d = -Math.hypot(Math.max(0, -m), b); if (!best || d > best.m) best = {m: d, p: [a, b]}; continue; }
     if (m >= 0 && (!best || m > best.m)) best = {m, p: [a, b]};
   }
   return best ? best.p : [x, y];
@@ -895,7 +1133,7 @@ function cornerLim(side, u, dist, half) {
   let lo = null, hi = null;
   for (const b of (G && G.bendPlan) || []) {
     // outside the bend the arms part, and a name only has to stay on its own arm
-    const md = (b.vp < 0 ? 0 : 1) !== side ? half : half + dist / Math.max(Math.tan((Math.PI - b.ang * Math.PI / 180) / 2), 0.2);
+    const md = b.seg || (b.vp < 0 ? 0 : 1) !== side ? half : half + dist / Math.max(Math.tan((Math.PI - b.ang * Math.PI / 180) / 2), 0.2);
     if (u > b.up) lo = Math.max(lo ?? -Infinity, b.up + md); else hi = Math.min(hi ?? Infinity, b.up - md);
   }
   return {lo, hi};
@@ -905,9 +1143,10 @@ function autoPlaceDp(cs, keep) {
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
   const items = [], v0 = dpBase(), R0 = symR(), sym = useSym(), inset = sym ? R0 : 0;
   let step = 0;
-  for (const [k, list] of by) {
+  for (let [k, list] of by) {
     const ext = dpExt(R.get(k)); step = Math.max(step, ext.across + 12);
     if (keep && S.pos[k]) continue;
+    list = segMain(list);
     const u = unbent(() => list.reduce((a, c) => a + UV(dpPoint(c.n, c.part, c.g))[0], 0) / list.length);
     const nTop = list.filter(c => G.where[c.n].row === 0).length;
     items.push({k, ideal: u, side: nTop * 2 >= list.length ? 0 : 1, ext, w: list.filter(c => c.t !== 'cont').length * 10 + list.length});
@@ -915,11 +1154,15 @@ function autoPlaceDp(cs, keep) {
   if (S.opt.place === 'column') {
     // one column (or a few, when there are many residues) on each side, in the order of what they touch
     const span = Math.max(1, G.cols.length) * DP.W;
-    for (const side of [0, 1]) {
-      const list = items.filter(it => it.side === side).sort((a, b) => a.ideal - b.ideal);
+    // helix by helix, each helix's names stay along it (its columns and half the gaps beside it)
+    const groups = G.segs ? G.segs.map(g => ({lo: (g.c0 - SEG_GAP / 2) * DP.W, hi: (g.c1 + SEG_GAP / 2) * DP.W})) : [null];
+    for (const grp of groups) for (const side of [0, 1]) {
+      const list = items.filter(it => it.side === side && (!grp || it.ideal >= grp.lo && it.ideal <= grp.hi)).sort((a, b) => a.ideal - b.ideal);
+      if (!list.length) continue;
       list.forEach(it => { it.size = it.ext.along + (vert() || S.opt.rot !== 'flat' ? 3 : 10); });
       // the number of columns: chosen, or as many as the names need to stay near what they touch
-      const total = list.reduce((a, it) => a + it.size, 0), lanes = +S.opt.lanes || Math.max(1, Math.ceil(total / (span * 1.6)));
+      const sp = grp ? grp.hi - grp.lo : span;
+      const total = list.reduce((a, it) => a + it.size, 0), lanes = (!grp && +S.opt.lanes) || Math.max(1, Math.ceil(total / (sp * (grp ? 0.95 : 1.6))));
       const edge = vPho() + DP.pr;
       for (let l = 0; l < lanes; l++) {
         const lane = list.filter((it, i) => i % lanes === l);
@@ -1005,7 +1248,7 @@ function drawNA(gDNA, cs) {
         // across a bend that steps aside, the backbone runs out of one arm and into the other at right angles
         const ka = armAt(G.where[prev].c * DP.W), kb = armAt(G.where[n].c * DP.W), b = G.bendPlan && G.bendPlan[Math.min(ka, kb)];
         let step = '';
-        if (ka !== kb && b && (b.tu || b.tv)) {
+        if (ka !== kb && b && !b.seg && (b.tu || b.tv)) {
           const w = G.where[n], sg = w.row === 0 ? -1 : 1, q = [w.c * DP.W + sg * DP.W / 2, sg * vPho()];
           const lo = Math.min(ka, kb), at = (k, d) => pt(XY0(...bendArm(q[0] + (k === lo ? d : -d), q[1], k)));
           step = ` L${at(ka, 0)} L${at(ka, (b.tu || 0) / 2)} L${at(kb, (b.tu || 0) / 2)} L${at(kb, 0)}`;
@@ -1099,6 +1342,18 @@ function drawNA(gDNA, cs) {
       el('text', {...a0, ...fsIn}, g, t);
       el('title', {}, g, L('鎖の端（ニック・ギャップ）。ドラッグで移動', 'Strand end (nick or gap); drag to move'));
     };
+    if (G.segs) {
+      // helix by helix the strand ends point every way: each label sits beyond its end, upright, along the row
+      for (const [n, end] of [[a, 5], [z, 3]]) {
+        const w = G.where[n], sg = w.row === 0 ? -1 : 1, dir = (end === 5) === (w.row === 0) ? -1 : 1, u = w.c * DP.W;
+        // next to another nucleotide of its row (a nick, a hairpin's tail): beyond the phosphates instead
+        const shut = [1, 2].some(d => occ.has(`${w.row}:${w.c + dir * d}`)), out = vPho() + DP.pr;
+        const p = shut ? XY(u, sg * out) : XY(u, sg * vSug()), q = shut ? XY(u, sg * (out + 10)) : XY(u + dir * DP.W, sg * vSug()), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, dx = (q[0] - p[0]) / l, dy = (q[1] - p[1]) / l;
+        const t = end === 5 ? `5′ ${name}` : '3′', tw = measure(t, 12, true), r = (shut ? 4 : DP.sr + 5) + Math.abs(dx) * tw / 2 + Math.abs(dy) * 7;
+        el('text', {x: (p[0] + dx * r).toFixed(1), y: (p[1] + dy * r + 4).toFixed(1), ...fs, 'text-anchor': 'middle'}, gDNA, t);
+      }
+      continue;
+    }
     if (inner(a)) nick(edge(a), `5′ ${name}`, 5);
     else {
       el('text', {x: p5[0], y: p5[1] + 4, ...fs, 'text-anchor': anchor(top)}, gDNA, vert() ? `5′` : top ? `${name} 5′` : `5′ ${name}`);
@@ -1119,7 +1374,7 @@ function drawDp() {
     // the centre line between −1 and +1, across the helix
   const R0 = symR(), sym = useSym(), vs = Object.entries(S.pos).filter(([k]) => !k.startsWith('__')).map(([, p]) => Math.abs(UV(p)[1]));
   const vMax = Math.max(dpBase(), ...vs) + 10;
-  if (S.opt.num === 'rel' && S.opt.mid) {
+  if (S.opt.num === 'rel' && S.opt.mid && !G.segs) {
     const uc = S.opt.plus1 * DP.W - DP.W / 2;
     line(gDNA, XY(uc, -vMax), XY(uc, vMax), {stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'});
   }
@@ -1348,6 +1603,7 @@ function dnaBends() {
 // turns to. Which side: the second arm's axis leans towards the top or the bottom strand of the pair before the bend
 const bendAdjOf = () => ((S.bendAdj ||= {})[S.opt.kind] ||= []);
 function bendPlan() {
+  if (G.segs && (isDp() || isLad())) return segPlan();
   if (!S.opt.bend || !(isDp() || isLad())) return [];
   const edge = vPho() + DP.pr;
   return dnaBends().filter(b => b.ang >= 20).map((b, i) => {
@@ -2281,11 +2537,26 @@ function bendResetArm(i) {
   for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
   relayout(); saveLayout(); draw();
 }
+function segResetArm(k) {
+  const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+  delete segAdjOf()[k]; G.bendPlan = bendPlan();
+  for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
+  relayout(); saveLayout(); draw();
+}
 // page point → (u, v) before the on-end swap
 const pageUV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
 $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
+  if (k.startsWith('__seg:')) {
+    const [, si, m] = k.split(':'), i = +si, now = performance.now();
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; segResetArm(i); e.preventDefault(); return; }
+    bendReset.i = k; bendReset.t = now;
+    const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+    const g0 = G.segs[i], c = bendArm((g0.c0 + g0.c1) / 2 * DP.W, 0, i);
+    drag = {seg: i, mode: m, k, g, here: pageUV([p.x, p.y]), c, a0: {...(segAdjOf()[i] || {})}, keep, keys: [], start: [0, 0]};
+    g.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   if (k.startsWith('__bend:')) {
     // two presses in quick succession put the arm back (a dblclick event would miss: the drawing is made anew in between)
     const now = performance.now(), i0 = +k.slice(7);
@@ -2303,6 +2574,25 @@ $('#map').addEventListener('pointerdown', e => {
 });
 $('#map').addEventListener('pointermove', e => {
   if (!drag) return;
+  if (drag.seg != null) {
+    const i = drag.seg, p = toSvg(e), now = pageUV([p.x, p.y]), a0 = drag.a0, adj = segAdjOf();
+    if (drag.mode === 'm') adj[i] = {...a0, dx: (a0.dx || 0) + now[0] - drag.here[0], dy: (a0.dy || 0) + now[1] - drag.here[1]};
+    else {
+      const ang = q => Math.atan2(q[1] - drag.c[1], q[0] - drag.c[0]);
+      let th = (a0.th || 0) + ang(now) - ang(drag.here);
+      // Shift: the helix's direction on the page in steps of 15°
+      if (e.shiftKey) { const b = segBase()[i].th, st = Math.PI / 12; th = Math.round((b + th) / st) * st - b; }
+      adj[i] = {...a0, th: Math.atan2(Math.sin(th), Math.cos(th))};
+    }
+    drag.moved = true;
+    if (!drag.raf) drag.raf = requestAnimationFrame(() => {
+      if (!drag) return; drag.raf = 0;
+      G.bendPlan = bendPlan();
+      for (const [q, o] of Object.entries(drag.keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
+      draw(true);
+    });
+    return;
+  }
   if (drag.bend != null) {
     const i = drag.bend, b = G.bendPlan[i], adj = bendAdjOf(), p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), i);
     if (drag.tu0 != null) adj[i] = {tu: drag.tu0 + now[0] - drag.here[0], tv: drag.tv0 + now[1] - drag.here[1]};
@@ -2348,7 +2638,7 @@ function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntrie
 const endDrag = () => {
   if (!drag) return;
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
-  if (drag.bend != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); draw(); return; }
+  if (drag.bend != null || drag.seg != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); draw(); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); draw();
@@ -2365,7 +2655,7 @@ function panel() {
   if (!D) { side.innerHTML = ''; return; }
   const o = S.opt, R = resByKey();
   const topOpts = isLig() || isPP() ? '' : G.chs.map(c => `<option value="${esc(c)}"${c === o.top ? ' selected' : ''}>${esc(c)}</option>`).join('');
-  const p1 = isLig() || isPP() ? '' : G.cols.map((col, c) => { const n = col.t >= 0 ? col.t : col.b, nt = D.nts[n]; return `<option value="${c}"${c === o.plus1 ? ' selected' : ''}>${esc(nt.ch)}:${esc(nt.rn)}${nt.rs}${esc(nt.ic)}</option>`; }).join('');
+  const p1 = isLig() || isPP() ? '' : G.cols.map((col, c) => { const n = col.t >= 0 ? col.t : col.b, nt = D.nts[n]; if (!nt) return ''; return `<option value="${c}"${c === o.plus1 ? ' selected' : ''}>${esc(nt.ch)}:${esc(nt.rn)}${nt.rs}${esc(nt.ic)}</option>`; }).join('');
   const counts = {}; D.contacts.concat(D.inner || []).forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
   const typeRows = TORDER.filter(t => counts[t]).map(t => {
     const s = o.types[t];
@@ -2462,10 +2752,14 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
 `);
   const nucTab = isLig() || isPP() ? '' : sec(L('DNA', 'DNA'), `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>
-    <div class="r"><span class="l">${L('番号', 'Numbering')}</span><select id="oNum"><option value="rel"${o.num === 'rel' ? ' selected' : ''}>${L('中心からの番号（−1, +1）', 'From the centre (−1, +1)')}</option><option value="file"${o.num === 'file' ? ' selected' : ''}>${L('ファイルの残基番号', 'Residue numbers in the file')}</option></select></div>
+    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
+    ${G.segs ? `<div class="r"><span class="l">${L('らせんの向き', 'Helix directions')}</span><select id="oSegDir"><option value="struct"${(o.segDir || 'struct') === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('すべて横にそろえる', 'All in one direction')}</option></select></div>
+    <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
+    <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます（図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻ (not in exported files).')}</div>` : `
+    <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
+    ${G.segs ? '' : `<div class="r"><span class="l">${L('番号', 'Numbering')}</span><select id="oNum"><option value="rel"${o.num === 'rel' ? ' selected' : ''}>${L('中心からの番号（−1, +1）', 'From the centre (−1, +1)')}</option><option value="file"${o.num === 'file' ? ' selected' : ''}>${L('ファイルの残基番号', 'Residue numbers in the file')}</option></select></div>
     <div class="r"><span class="l">${L('+1 にする塩基', '+1 nucleotide')}</span><select id="oPlus1"${o.num === 'rel' ? '' : ' disabled'}>${p1}</select></div>
-    <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>
+    <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>`}
     <div class="r"><label><input type="checkbox" id="oLet"${o.letters ? ' checked' : ''}> ${L('塩基の文字', 'Base letters')}</label></div>
     <div class="small">${L('塩基対の判定：ワトソン・クリック型（相補的な塩基でプリン N1–ピリミジン N3 ≤ 3.9 Å）、フーグスティーン型（プリン N7–ピリミジン N3 ≤ 3.5 Å）、その他（ミスマッチなど。塩基の N/O どうし ≤ 3.4 Å が 2 組以上）の順。対のない塩基は点線の枠で描きます。', 'Base pairs, in this order: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases have a dashed outline.')}</div>
 `) + (isDp() || isLad() ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
@@ -2542,6 +2836,8 @@ $('#side').addEventListener('change', e => {
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
+    case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oSegDir': o.segDir = t.value; S.segAdj = {}; relayoutUnrolled(); return redraw();
     case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oNum': o.num = t.value; panel(); return redraw();
@@ -2872,6 +3168,14 @@ function draftText(en, short = infoShort()) {
       : typed ? Lx(`折れは ${typed}° で描いた（構造では約 ${Math.round(bends[0].ang)}°）。`, ` The bend is drawn at ${typed}° (about ${Math.round(bends[0].ang)}° in the structure).`)
       : Lx('折れは、構造の角度と向きで描いた。', ' The bend is drawn at the angle and towards the side found in the structure.'));
   }
+  if (G && G.segs && (isDp() || isLad())) {
+    const hs = G.segs.filter(g => g.h), moved = segAdjOf().some(Boolean), flat = S.opt.segDir === 'flat';
+    marks.push(Lx(`核酸は、塩基対が積み重なった区間（らせん）ごとに分けて描いた（${hs.map(g => `${g.name}、${g.h.ps.length} bp`).join('；')}）。`,
+      ` The nucleic acid is drawn helix by helix, each a run of stacked base pairs (${hs.map(g => `${g.name}, ${g.h.ps.length} bp`).join('; ')}).`)
+      + (flat ? Lx('らせんの位置は構造に合わせ、向きは横にそろえた', ' The helices are placed as in the structure and drawn in one direction')
+        : Lx('らせんの位置と向きは構造に合わせ（中心と軸を、核酸が最も広がる面に投影）', ' The helices are placed and turned as in the structure (centres and axes projected on the plane the nucleic acid spreads most in)'))
+      + Lx(`、重ならないようにずらした${moved ? '（一部は手で動かした）' : ''}。`, `, moved apart so that they do not overlap${moved ? ' (some by hand)' : ''}.`));
+  }
   legend += marks.join('');
   const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
   const methods = en
@@ -3019,6 +3323,7 @@ function infoUpdate() {
       <div>${L('構造', 'Structure')}: <b>${esc(D.name)}</b></div>
       <div>${isPP() ? L('片側', 'Side 1') : isLig() ? L('リガンド', 'Ligand') : L('タンパク質', 'Protein')}: ${esc(isLig() ? part.replace(/^(リガンド|ligand) /, '') : prot)}</div>
       <div>${isPP() ? L('相手側', 'Side 2') : isLig() ? L('相手', 'Partner') : L('核酸', 'Nucleic acid')}: ${esc(isLig() ? prot : part)}${isPP() && D.pp.sym ? `<div class="small">${esc(D.pp.sym)}</div>` : ''}</div>
+      ${G && G.segs ? `<div title="${L('塩基対が積み重なった区間（ミスマッチ・バルジ・3 塩基までの内部ループは同じらせんに含める）。らせんごとに分けて描いています', 'Runs of stacked base pairs (a mismatch, a bulge or an internal loop of up to 3 nucleotides stays in one helix); drawn one ladder per helix')}">${L('らせん', 'Helices')}: ${G.segs.filter(g => g.h).map(g => `${esc(g.name)} <span class="small">（${g.h.ps.length} bp${g.h.loop ? L(`、ループ ${g.h.loop} nt`, `, loop ${g.h.loop} nt`) : ''}）</span>`).join('、')}</div>` : ''}
       ${isLig() || isPP() ? '' : (bs => bs.length ? `<div title="${L(`ニック・ギャップで分かれた二本鎖の腕（${BEND_MIN_BP} bp 以上）ごとのらせん軸のなす角。軸は、腕の塩基対の C1′–C1′ ベクトルすべてに最も垂直な向き（最小二乗）。まっすぐな DNA でも 10° 前後は出ます`, `Angle between the helix axes of the arms on either side of a nick or gap (each at least ${BEND_MIN_BP} bp); an axis is the direction most nearly perpendicular to all the C1′–C1′ vectors of the arm (least squares). Straight DNA can give up to about 10°`)}">${L('二本鎖の折れ', 'Duplex bend')}: ${bs.map(b => `${esc(bendAt(b, EN))} <b>${Math.round(b.ang)}°</b><span class="small">（${b.bp[0]} bp・${b.bp[1]} bp）</span>`).join('、')}</div>` : '')(dnaBends())}
       ${a ? `<div title="${L('ShikaMol の「チェーン間の相互作用と界面面積」の表の、同じ番号の行と同じ計算です', 'The same computation as the row with this number in ShikaMol\'s "Chain interactions and interface area" table')}">${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}「${esc(title)}」</div>` : `<div class="small">${L('ShikaMol の解析番号のない古いデータです', 'Older data without a ShikaMol analysis number')}</div>`}
       ${a && a.iface != null ? `<div>${L('界面面積', 'Interface area')} ${a.iface} Å²（${L('埋没表面積', 'buried surface')} ${a.total} Å²）</div>` : ''}
@@ -3373,6 +3678,7 @@ async function openFile(f) {
 $('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手で動かした残基を残して並べ直しました', 'Re-arranged (residues you moved stay)')); };
 // everything back to the automatic layout, residues moved by hand included
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('すべて自動の配置に戻しました', 'Layout reset')); });
+$('#side').addEventListener('click', e => { if (e.target.id === 'bSegReset' && D) { delete (S.segAdj || {})[S.opt.kind]; relayout(); return redraw(); } });
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
 function start(data, layout) {
