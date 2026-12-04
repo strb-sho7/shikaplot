@@ -581,6 +581,7 @@ function draw(noFit) {
   // lines that cross the nucleic acid (or the ligand) stay visible when drawn over it; residue names stay on top
   const gI = root.querySelector('#interactions'), gR = root.querySelector('#residues');
   if (S.opt.linesTop && gI && gR) root.insertBefore(gI, gR);
+  if (G && G.bendPlan && G.bendPlan.length) bendHandles(root);
   if (!noFit) fit();
   infoUpdate();
 }
@@ -732,6 +733,25 @@ function bendUV(u, v) {
 function bendStep(b, x, y) {
   const dx = x - b.up, dy = y - b.vp, c = Math.cos(b.phi), sn = Math.sin(b.phi);
   return [b.up + dx * c - dy * sn + (b.tu || 0), b.vp + dx * sn + dy * c + (b.tv || 0)];
+}
+// the inverse of bendArm: a page point (in u, v before the swap of on-end views) in the frame of arm k
+function armLocal(x, y, k) {
+  let a = x, b = y;
+  for (let j = 0; j < k; j++) { const q = G.bendPlan[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
+  return [a, b];
+}
+// A handle on the axis of each arm after a bend: dragging it turns the arm about the bend (or, set side by side, moves
+// it); double-click puts it back. Not part of the figure: left out of SVG, PNG and PowerPoint files
+const BEND_HL = () => 2.5 * DP.W;
+function bendHandles(parent) {
+  (G.bendPlan || []).forEach((b, i) => {
+    const q = XY0(...bendArm(b.up + BEND_HL(), 0, i + 1)), step = b.tu != null;
+    const g = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__bend:${i}`}, parent);
+    el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, g);
+    el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, g, step ? '✥' : '↻');
+    el('title', {}, g, step ? L('ドラッグで折れの先の二本鎖を動かす（ダブルクリックで元に戻す）', 'Drag to move the arm beyond the bend (double-click to reset)')
+      : L('ドラッグで折れの先の二本鎖を回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'Drag to turn the arm beyond the bend (Shift: 15° steps; double-click to reset)'));
+  });
 }
 // a point drawn as part of arm k (0 = before the first bend), whichever side of the bends its u is on
 function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [x, y] = bendStep(G.bendPlan[j], x, y); return [x, y]; }
@@ -1326,6 +1346,7 @@ function dnaBends() {
 }
 // the turns of the drawing for the bends: angle from the structure (or typed), turned towards the side the structure
 // turns to. Which side: the second arm's axis leans towards the top or the bottom strand of the pair before the bend
+const bendAdjOf = () => ((S.bendAdj ||= {})[S.opt.kind] ||= []);
 function bendPlan() {
   if (!S.opt.bend || !(isDp() || isLad())) return [];
   const edge = vPho() + DP.pr;
@@ -1336,9 +1357,12 @@ function bendPlan() {
     const up = (b.c0 + b.c1) / 2 * DP.W, mode = S.opt.bendMode || 'struct';
     // side by side: the next arm keeps the direction and steps aside by about a duplex width, towards the side the
     // structure bends to; the strands crossing over are drawn as steps (drawNA)
-    if (mode === 'step') return {up, vp: sTop * edge, phi: 0, ang: 0, side: sTop, tu: DP.W, tv: sTop * (2 * edge + DP.W)};
+    // an arm turned or moved by hand (its handle, bendHandles) keeps that, per layout
+    const adj = bendAdjOf()[i] || {};
+    if (mode === 'step') return {up, vp: sTop * edge, phi: 0, ang: 0, side: sTop, tu: adj.tu ?? DP.W, tv: adj.tv ?? sTop * (2 * edge + DP.W)};
     const typed = mode === 'struct' && i === 0 && S.opt.bendAng > 0 ? +S.opt.bendAng : null, ang = mode === 'right' ? 90 : typed || b.ang;
-    return {up, vp: sTop * edge, phi: sTop * ang * Math.PI / 180, ang, side: sTop};
+    const phi = adj.phi ?? sTop * ang * Math.PI / 180;
+    return {up, vp: sTop * edge, phi, ang: Math.abs(phi) * 180 / Math.PI, side: sTop};
   });
 }
 // where a bend is, in the figure's numbering: "+1/+4" (the last pair of one arm, the first of the next)
@@ -2249,15 +2273,55 @@ $('#map').addEventListener('pointerleave', () => { if (!drag) { hov = null; hlCl
 // pressing or releasing Shift over a residue switches between the one name and its whole group
 addEventListener('keydown', e => { if (e.key === 'Shift' && !shiftDown) { shiftDown = true; if (hov && !drag) { hlAt.grp = null; hlShow(); } } });
 addEventListener('keyup', e => { if (e.key === 'Shift') { shiftDown = false; if (hov && !drag) hlShow(); } });
+const bendReset = {i: -1, t: 0};
+// the arm after bend i back where the bend option puts it; names and labels go with it
+function bendResetArm(i) {
+  const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+  delete bendAdjOf()[i]; G.bendPlan = bendPlan();
+  for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
+  relayout(); saveLayout(); draw();
+}
+// page point → (u, v) before the on-end swap
+const pageUV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
 $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
+  if (k.startsWith('__bend:')) {
+    // two presses in quick succession put the arm back (a dblclick event would miss: the drawing is made anew in between)
+    const now = performance.now(), i0 = +k.slice(7);
+    if (bendReset.i === i0 && now - bendReset.t < 400) { bendReset.t = 0; bendResetArm(i0); e.preventDefault(); return; }
+    bendReset.i = i0; bendReset.t = now;
+    // every name, line end and strand-end label moves with its arm: keep each in (u, v) and its arm, and redraw
+    const i = +k.slice(7), b = G.bendPlan[i], here = armLocal(...pageUV([p.x, p.y]), i);
+    const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+    drag = {bend: i, k, g, here, phi0: b.phi, tu0: b.tu, tv0: b.tv, keep, keys: [], start: [0, 0]};
+    g.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   const keys = (e.shiftKey || S.opt.dragChain) && !k.startsWith('a:') && !k.startsWith('__') ? dragGroup(k) : [k];
   drag = {k, g, keys, p0: [p.x, p.y], start: [...S.pos[k]], starts: Object.fromEntries(keys.map(q => [q, [...S.pos[q]]]))};
   g.setPointerCapture(e.pointerId); e.preventDefault();
 });
 $('#map').addEventListener('pointermove', e => {
   if (!drag) return;
+  if (drag.bend != null) {
+    const i = drag.bend, b = G.bendPlan[i], adj = bendAdjOf(), p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), i);
+    if (drag.tu0 != null) adj[i] = {tu: drag.tu0 + now[0] - drag.here[0], tv: drag.tv0 + now[1] - drag.here[1]};
+    else {
+      const ang = q => Math.atan2(q[1] - b.vp, q[0] - b.up);
+      let phi = drag.phi0 + ang(now) - ang(drag.here);
+      phi = Math.atan2(Math.sin(phi), Math.cos(phi));
+      if (e.shiftKey) phi = Math.round(phi / (Math.PI / 12)) * Math.PI / 12;
+      adj[i] = {phi};
+    }
+    drag.moved = true;
+    if (!drag.raf) drag.raf = requestAnimationFrame(() => {
+      if (!drag) return; drag.raf = 0;
+      G.bendPlan = bendPlan();
+      for (const [q, o] of Object.entries(drag.keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
+      draw(true);
+    });
+    return;
+  }
   const p = toSvg(e), dx = p.x - drag.p0[0], dy = p.y - drag.p0[1], np = [drag.start[0] + dx, drag.start[1] + dy];
   S.pos[drag.k] = np;
   if (drag.k.startsWith('a:')) { if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); hlShow(); } }); return; }
@@ -2283,6 +2347,8 @@ function relayoutUnrolled() {
 function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntries(Object.entries(S.pos).filter(([k]) => keep.has(k) || k.startsWith('a:'))); }
 const endDrag = () => {
   if (!drag) return;
+  // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
+  if (drag.bend != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); draw(); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); draw();
@@ -2450,8 +2516,8 @@ $('#side').addEventListener('change', e => {
     case 'oKind': return setKind(t.value);
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
-    case 'oBend': o.bend = !!t.value; if (t.value) o.bendMode = t.value; relayoutUnrolled(); panel(); return redraw();
-    case 'oBendAng': o.bendAng = +t.value || 0; relayoutUnrolled(); return redraw();
+    case 'oBend': o.bend = !!t.value; if (t.value) o.bendMode = t.value; S.bendAdj = {}; relayoutUnrolled(); panel(); return redraw();
+    case 'oBendAng': o.bendAng = +t.value || 0; S.bendAdj = {}; relayoutUnrolled(); return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
@@ -2476,8 +2542,8 @@ $('#side').addEventListener('change', e => {
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
-    case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; buildLadder(); panel(); return redraw();
-    case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; buildLadder(); panel(); return redraw();
+    case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oNum': o.num = t.value; panel(); return redraw();
     case 'oPlus1': o.plus1 = +t.value; return redraw();
     case 'oMid': o.mid = t.checked; return redraw();
@@ -2797,10 +2863,12 @@ function draftText(en, short = infoShort()) {
   // how the bend is drawn, so the angles on the page are not read as measured ones
   const drawn = G && G.bendPlan && G.bendPlan.length ? G.bendPlan : null, mode = S.opt.bendMode || 'struct';
   if (drawn && bends.length) {
-    const typed = mode === 'struct' && S.opt.bendAng > 0 ? Math.round(+S.opt.bendAng) : 0;
+    // an angle set by hand (typed, or the arm turned with its handle) is stated with the structure's
+    const hand = mode !== 'step' && drawn[0] && (bendAdjOf()[0] || {}).phi != null ? Math.round(drawn[0].ang) : 0;
+    const typed = hand || (mode === 'struct' && S.opt.bendAng > 0 ? Math.round(+S.opt.bendAng) : 0);
     const st = Lx(`（構造では約 ${Math.round(bends[0].ang)}°）`, ` (about ${Math.round(bends[0].ang)}° in the structure)`);
     marks.push(mode === 'step' ? Lx(`折れの先の二本鎖は、平行にずらして横に並べた${st}。`, ` The arm beyond the bend is set aside in parallel${st}.`)
-      : mode === 'right' ? Lx(`折れは、構造で折れる向きに直角で描いた${st}。`, ` The bend is drawn as a right angle, towards the side the structure bends to${st}.`)
+      : mode === 'right' && !typed ? Lx(`折れは、構造で折れる向きに直角で描いた${st}。`, ` The bend is drawn as a right angle, towards the side the structure bends to${st}.`)
       : typed ? Lx(`折れは ${typed}° で描いた（構造では約 ${Math.round(bends[0].ang)}°）。`, ` The bend is drawn at ${typed}° (about ${Math.round(bends[0].ang)}° in the structure).`)
       : Lx('折れは、構造の角度と向きで描いた。', ' The bend is drawn at the angle and towards the side found in the structure.'));
   }
@@ -3027,7 +3095,7 @@ const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function svgText() {
   const svg = $('#map').cloneNode(true);
-  svg.querySelectorAll('title, .hl').forEach(t => t.remove());
+  svg.querySelectorAll('title, .hl, .ui').forEach(t => t.remove());
   svg.querySelectorAll('[data-drag]').forEach(g => g.removeAttribute('data-drag'));
   svg.querySelectorAll('rect[fill="transparent"]').forEach(r => r.remove());
   const vb = svg.getAttribute('viewBox').split(' ').map(Number);
@@ -3164,7 +3232,7 @@ function pptxBlob() {
   // element → figure coordinates (points from the top left of the exported area)
   const mtx = e => { const m = inv.multiply(e.getScreenCTM()); return new DOMMatrix([m.a, m.b, m.c, m.d, m.e - vb[0], m.f - vb[1]]); };
   const P = (m, x, y) => [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
-  const skip = e => e.tagName === 'title' || e.classList.contains('hl') || e.classList.contains('halo')
+  const skip = e => e.tagName === 'title' || e.classList.contains('hl') || e.classList.contains('ui') || e.classList.contains('halo')
     || (e.tagName === 'rect' && e.getAttribute('fill') === 'transparent') || getComputedStyle(e).display === 'none';
   const opa = e => { let a = 1; for (let n = e; n && n !== svg; n = n.parentNode) a *= +getComputedStyle(n).opacity; return a; };
   const nm = (e, d) => xmlEsc(e.id || e.getAttribute('data-name') || e.getAttribute('class') || d);
@@ -3254,7 +3322,7 @@ function pptxBlob() {
     const o = `<a:off x="${E(bb[0])}" y="${E(bb[1])}"/><a:ext cx="${Math.max(1, E(bb[2] - bb[0]))}" cy="${Math.max(1, E(bb[3] - bb[1]))}"/>`;
     return {xml: `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="${nid++}" name="${nm(e, 'group')}"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm>${o}${o.replace('<a:off', '<a:chOff').replace('<a:ext', '<a:chExt')}</a:xfrm></p:grpSpPr>${kids.map(k => k.xml).join('')}</p:grpSp>`, bb};
   };
-  const hl = [...svg.querySelectorAll('.hl')]; hl.forEach(h => h.style.display = 'none');
+  const hl = [...svg.querySelectorAll('.hl, .ui')]; hl.forEach(h => h.style.display = 'none');
   let body; try { body = [...svg.children].map(walk).filter(Boolean).map(k => k.xml).join(''); } finally { hl.forEach(h => h.style.display = ''); }
   const W = Math.min(51206400, Math.max(914400, E(vb[2]))), H = Math.min(51206400, Math.max(914400, E(vb[3])));
   const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';

@@ -79,7 +79,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Bent drawing (`S.opt.bend`, `S.opt.bendMode` struct | right | step, `S.opt.bendAng`; select `#oBend`; unrolled views, `isDp()` and `isLad()`):
   `bendPlan()` → `G.bendPlan` (one entry per bend ≥ 20°: `up` along the helix, pivot `vp` on the inner edge, `phi`, and for step
   a shift `tu`/`tv`; `bendStep`, `bendArm`, `armAt`; `drawNA` draws strands crossing a shifted bend as steps). Changing it
-  lays out the other unrolled layouts again (`relayoutUnrolled`); `draftText` says how the bend is drawn. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
+  lays out the other unrolled layouts again (`relayoutUnrolled`); `draftText` says how the bend is drawn.
+  Handles (`bendHandles`, class `ui`, key `__bend:<i>`; left out of exports with `.hl`): dragging turns the arm (`phi`)
+  or, side by side, moves it (`tu`/`tv`), kept per layout in `S.bendAdj[kind][i]` (`bendAdjOf`, read by `bendPlan`);
+  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`), at the end `relayout()`; two quick
+  presses reset (`bendReset`, `bendResetArm`). Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
   about its pivot), `UV` = `unbendUV`; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
   arm (`arm`, `mix`: spacing of upright names on a turned arm), keeps names on their side of the corner's halving line
   (`corner`), places names near the inside of a bend on the page (`clear`: other names and nucleotide points), and
