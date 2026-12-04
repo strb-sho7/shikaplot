@@ -110,9 +110,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`tidyPlace(st, force)`, ways in `G.tidyCh`, local costs in `G.tidyCost`, only those within `SEG_SLACK`·W of the cheapest),
   a stack at a time, scored by `layoutScore` (names placed on a copy of `S.pos`; overlaps and crossings, `segX`, `segBox`, `boxX`;
   parts in `G.scoreParts`); kept in `S.segPick[kind]` with a hash of what it depends on, `relayout()` when it is chosen anew.
-  Linker names (`S.opt.linkOut`, default on): `outsideNames` (called by `dpUnclash` and before `autoPlace`'s `unclash`) puts
+  Linker names (`S.opt.linkOut`: 'out' (default; old `true`) | 'contact' | `false`): `outsideNames` (called by `dpUnclash` and before `autoPlace`'s `unclash`) puts
   names whose main nucleotide is in a linker of ≥ `OUT_MIN` nt in rows on the free side (`G.segBoxes`) of the leg holding most of
-  its nucleotides; `layoutScore` counts a linker nucleotide by what is drawn of it (`ntBox`).
+  its nucleotides (with 'contact', names whose contacts stand out on the other side go there while it has room before a
+  helix beside the line, `sides[].room`); `layoutScore` counts a linker nucleotide by what is drawn of it (`ntBox`).
   `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones. Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
   {o, q (legs: the first along `o` u|v, then alternating, q[i] = each leg's coordinate across), t (fractions of the way for the
   linker nucleotides)}; `routeRep` (line → legs), `routeLegs` (legs → points, short steps to the ends), `routeClean`;
