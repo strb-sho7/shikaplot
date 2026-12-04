@@ -71,7 +71,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `axis` (down the axis), `ladder`, `ladderV`. In the UI these are 展開図（縦）1 `dpV`, （縦）2 `ladderV`, （横）1 `dpH`, （横）2 `ladder`
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
-- `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners.
+- `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
+  partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
+  draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`).
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
