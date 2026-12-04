@@ -99,7 +99,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
   struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column
   segment with `link: true`). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
-  (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the side the strand leaves from, flip and shift by cost;
+  (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the structure's side or, with `S.opt.segSide` strand, the side the strand leaves from, flip and shift by cost;
   room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
   `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then
   `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used

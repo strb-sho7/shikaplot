@@ -610,9 +610,10 @@ function tidyPlace(st) {
     const js = links.filter(l => (best.list.includes(l.a) && P[l.b]) || (best.list.includes(l.b) && P[l.a]));
     // the side the structure puts it on, seen from what it joins
     const sy = js.length ? js.reduce((s, l) => s + st[best.list.includes(l.a) ? l.a : l.b].y - st[best.list.includes(l.a) ? l.b : l.a].y, 0) : st[anchor].y - st[0].y;
-    // ... but first the side the strand leaves the placed helix on (its row), so that it does not cross that helix
+    // or the side the strand leaves the placed helix on (its row), so that it does not cross that helix
     const row = js.reduce((s, l) => { const own = best.list.includes(l.a), o = own ? l.b : l.a, e = linkEnds(l), q = own ? e.B[0] : e.A[0], ax = segT(P[o], q[0], 0), p = segT(P[o], q[0], q[1]); return s + Math.sign(p[1] - ax[1]); }, 0);
-    const pref = row ? Math.sign(row) : sy < 0 ? -1 : 1;
+    // (S.opt.segSide: 'struct', the default, keeps the structure's side; 'strand' takes the strand's)
+    const bySt = (S.opt.segSide || 'struct') === 'strand' && row, pref = bySt ? Math.sign(row) : sy < 0 ? -1 : 1;
     let pick = null;
     for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
       // own end points relative to the stack, and the placed partner's on the page
@@ -624,7 +625,7 @@ function tidyPlace(st) {
       // the first row on that side with room along u, or a new one beyond
       const L = lanes[sd]; let lane = L.find(z => z.half >= hb && z.iv.every(([a, b]) => hi + W < a || lo - W > b)), v;
       if (lane) v = lane.v; else { const z = L[L.length - 1]; v = z.v + sd * (z.half + hb + 1.5 * W); }
-      const cost = pairs.reduce((s, q) => s + Math.abs(q.q[0] - (sh + q.rx)) + Math.abs(q.q[1] - (v + q.rv)), 0) + (sd !== pref ? (row ? 20 : 3) * W : 0) + (lane ? 0 : W);
+      const cost = pairs.reduce((s, q) => s + Math.abs(q.q[0] - (sh + q.rx)) + Math.abs(q.q[1] - (v + q.rv)), 0) + (sd !== pref ? (bySt ? 20 : 3) * W : 0) + (lane ? 0 : W);
       if (!pick || cost < pick.cost) pick = {cost, flip, sd, sh, v, lane, lo, hi};
     }
     put(at, pick.sh, pick.flip, pick.v);
@@ -2937,6 +2938,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
     ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの並べ方', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
+    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
     <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます（図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻ (not in exported files).')}</div>` : `
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
@@ -3020,6 +3022,7 @@ $('#side').addEventListener('change', e => {
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
     case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oSegSide': o.segSide = t.value; delete (S.segAdj || {})[o.kind]; relayout(); return redraw();
     case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; buildLadder(); panel(); return redraw();
     case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
