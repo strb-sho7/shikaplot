@@ -756,8 +756,7 @@ function segPlace() {
   const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0)}; });
     if (tidy) segRoutes(P);
     return P; };
-  if (!tidy || S.opt.segOpt === false) return lay();
-  return lay(layoutPick(lay));
+  return (G.segP = !tidy || S.opt.segOpt === false ? lay() : lay(layoutPick(lay)));
 }
 /* Laid out tidily, each stack of helices set beside the others can be turned round and put on either side. The
    choice that leaves the figure clearest is kept (S.segPick, per layout, with what it depends on, so a saved figure
@@ -1316,9 +1315,11 @@ function bendHandles(parent) {
 // each helix after the first has two handles: ✥ in its middle moves it, ↻ beyond its right end turns it about its middle
 function segHandles(parent) {
   G.segs.forEach((g, k) => {
-    if (!k || g.link) return;
+    if (g.link) return;
     const u0 = (g.c0 + g.c1) / 2 * DP.W;
-    for (const [m, u, t] of [['m', u0, '✥'], ['r', g.c1 * DP.W + 1.4 * DP.W, '↻']]) {
+    // the first helix is always drawn straight (the frame of the others), so it moves but does not turn: turned, it
+    // would spring back straight at the drop and the rest would turn instead
+    for (const [m, u, t] of [['m', u0, '✥'], ...(k ? [['r', g.c1 * DP.W + 1.4 * DP.W, '↻']] : [])]) {
       const q = XY0(...bendArm(u, 0, k));
       const h = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__seg:${k}:${m}`}, parent);
       el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, h);
@@ -3068,6 +3069,37 @@ function segResetArm(k) {
   for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
   relayout(); saveLayout(); draw();
 }
+/* The first helix is drawn unturned, as the frame every other helix is placed in. Moving or turning it therefore
+   moves the others the opposite way (in the frame of the placements, segPlace), and while the drag lasts the whole
+   drawing is shifted back on the page (drag.vis) so that only the first helix follows the pointer */
+function segMoveFirst(e, now) {
+  const P0 = drag.P0, T0 = P0[0]; if (!T0) return;
+  const c0 = Math.cos(T0.th), s0 = Math.sin(T0.th), toP = q => [c0 * (q[0] - T0.u0) - s0 * q[1] + T0.x, s0 * (q[0] - T0.u0) + c0 * q[1] + T0.y];
+  const adj = segAdjOf(), d = [now[0] - drag.here[0], now[1] - drag.here[1]];
+  let rot = 0;
+  if (drag.mode !== 'm') {
+    const ang = q => Math.atan2(q[1] - drag.c[1], q[0] - drag.c[0]);
+    rot = ang(now) - ang(drag.here); if (e.shiftKey) rot = Math.round(rot / (Math.PI / 12)) * Math.PI / 12;
+  }
+  const cP = toP(drag.c), cr = Math.cos(-rot), sr = Math.sin(-rot), dP = [-(c0 * d[0] - s0 * d[1]), -(s0 * d[0] + c0 * d[1])];
+  G.segs.forEach((g, k) => {
+    if (!k || g.link || !P0[k]) return;
+    const a = drag.all[k] || {}, q = P0[k];
+    const np = drag.mode === 'm' ? [q.x + dP[0], q.y + dP[1]] : [cP[0] + cr * (q.x - cP[0]) - sr * (q.y - cP[1]), cP[1] + sr * (q.x - cP[0]) + cr * (q.y - cP[1])];
+    adj[k] = {...a, dx: (a.dx || 0) + np[0] - q.x, dy: (a.dy || 0) + np[1] - q.y, th: (a.th || 0) - rot};
+  });
+  // on the page: the shift, or the turn (on-end views swap the axes, which turns the other way)
+  const pc = XY0(...drag.c);
+  drag.vis = drag.mode === 'm' ? {t: XY0(...d)} : {r: (vert() ? -rot : rot) * 180 / Math.PI, c: pc};
+  drag.moved = true;
+  if (!drag.raf) drag.raf = requestAnimationFrame(() => {
+    if (!drag) return; drag.raf = 0;
+    G.bendPlan = bendPlan();
+    for (const [q, o] of Object.entries(drag.keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
+    draw(true);
+    const v = drag.vis; if (v) root.setAttribute('transform', v.t ? `translate(${v.t[0].toFixed(1)},${v.t[1].toFixed(1)})` : `rotate(${v.r.toFixed(2)} ${v.c[0].toFixed(1)} ${v.c[1].toFixed(1)})`);
+  });
+}
 // page point → (u, v) before the on-end swap
 const pageUV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
 /* While an arm is turned or moved, every name, strand-end label and legend keeps its place in the frame of one arm.
@@ -3108,11 +3140,13 @@ $('#map').addEventListener('pointerdown', e => {
   }
   if (k.startsWith('__seg:')) {
     const [, si, m] = k.split(':'), i = +si, now = performance.now();
-    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; segResetArm(i); e.preventDefault(); return; }
+    // the first helix is where the others are placed from: two quick presses on it put every helix back
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (i) segResetArm(i); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); } e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
     const keep = keepArms();
     const g0 = G.segs[i], c = bendArm((g0.c0 + g0.c1) / 2 * DP.W, 0, i);
     drag = {seg: i, mode: m, k, g, here: pageUV([p.x, p.y]), c, a0: {...(segAdjOf()[i] || {})}, keep, keys: [], start: [0, 0]};
+    if (!i) { drag.P0 = (G.segP || []).map(q => q && {...q}); drag.all = Object.fromEntries(Object.entries(segAdjOf()).map(([q, a]) => [q, {...a}])); }
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__bend:')) {
@@ -3163,6 +3197,7 @@ window.addEventListener('pointermove', e => {
   }
   if (drag.seg != null) {
     const i = drag.seg, p = toSvg(e), now = pageUV([p.x, p.y]), a0 = drag.a0, adj = segAdjOf();
+    if (!i) { segMoveFirst(e, now); return; }
     if (drag.mode === 'm') adj[i] = {...a0, dx: (a0.dx || 0) + now[0] - drag.here[0], dy: (a0.dy || 0) + now[1] - drag.here[1]};
     else {
       const ang = q => Math.atan2(q[1] - drag.c[1], q[0] - drag.c[0]);
@@ -3227,15 +3262,17 @@ function relayoutUnrolled() {
 function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntries(Object.entries(S.pos).filter(([k]) => keep.has(k) || k.startsWith('a:'))); }
 // The frame is fitted to the drawing again after a drop; the point under the pointer stays where it is on the
 // screen (by scrolling, or in full screen by moving the view), so what was just dropped does not jump away
-function holdAt(cx, cy, redraw) {
-  const p0 = svgAt(cx, cy); redraw();
+function holdAt(cx, cy, redraw, map) {
+  let p0 = svgAt(cx, cy); if (map) { const q = map([p0.x, p0.y]); p0 = {x: q[0], y: q[1]}; } redraw();
   if (isFig()) { const p1 = svgAt(cx, cy); figView.dx += p0.x - p1.x; figView.dy += p0.y - p1.y; fit(); return; }
   const sp = $('#map').createSVGPoint(); sp.x = p0.x; sp.y = p0.y; const q = sp.matrixTransform($('#map').getScreenCTM()), w = $('#wrap');
   w.scrollLeft += q.x - cx; w.scrollTop += q.y - cy;
 }
 const endDrag = e => {
   if (!drag) return;
-  const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f) : f();
+  // while the first helix was dragged the drawing was shifted on the page: undo that for the point held
+  const v = drag.vis, unvis = v && (v.t ? q => [q[0] - v.t[0], q[1] - v.t[1]] : q => { const a = -v.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = q[0] - v.c[0], y = q[1] - v.c[1]; return [v.c[0] + c * x - s * y, v.c[1] + s * x + c * y]; });
+  const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
   if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
@@ -3290,13 +3327,15 @@ function panel() {
   // how the nucleic acid is laid out shapes the whole figure, so it sits in the Figure tab
   const naLay = isLig() || isPP() ? '' : `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
+    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>
+    <div class="small">${G.segs ? L(`オン：見つかった ${G.nHel} 本のらせん（別の鎖どうしの対も、1 本の鎖が折り返すヘアピンも）をそれぞれ短いはしごにし、間の 1 本鎖を線でつなぎます。ヘアピン、R ループ、crRNA と標的、3 方向の接合などに。`, `On: each of the ${G.nHel} helices found (pairs between strands and hairpins within one strand alike) is its own short ladder, joined by the single-stranded parts. For hairpins, R-loops, crRNA with its target, junctions.`)
+      : L('オフ：2 本の鎖の二本鎖を 1 つだけ、長いはしごにします。ほかの対（別の鎖との対や、同じ鎖のヘアピン）は対のない 1 本鎖として描かれます。ふつうの二本鎖 DNA ならこちら。', 'Off: one duplex of two strands, as one long ladder. Other pairs (with another strand, or a hairpin within one strand) are drawn as unpaired single strands. Best for a plain DNA duplex.')}</div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
     <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
-    <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻. On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
+    <div class="small">${L('どのらせんも ✥ で動かせ、2 本目からは ↻ で回せます（1 本目の ✥ を素早く 2 回押すと全部を元に戻します）。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Every helix moves with ✥, and those after the first turn with ↻ (two quick clicks on the first ✥ put them all back). On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
 `;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
