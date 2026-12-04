@@ -29,13 +29,14 @@ input[type=checkbox], input[type=range] { accent-color: var(--acc); }
 code { color: #c9d1dc; background: var(--field); padding: 0 3px; border-radius: 3px; }
 main { flex: 1; display: flex; min-height: 0; }
 aside { width: var(--sw); flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); padding: 6px 10px 20px; }
-aside details { border-bottom: 1px solid var(--line); padding: 6px 0; }
+aside details, aside .sec { border-bottom: 1px solid var(--line); padding: 6px 0; }
 #ptabs { position: sticky; top: -6px; z-index: 2; display: flex; gap: 2px; margin: -6px -10px 4px; padding: 6px 8px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
 #ptabs button { flex: 1; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--sub); padding: 6px 4px; }
 #ptabs button.on { color: var(--text); border-bottom-color: var(--acc); background: #5aa9ff14; }
 .ptab { display: none; }
 .ptab.on { display: block; }
 aside summary { font-weight: 600; cursor: pointer; }
+aside .sh { font-weight: 600; }
 .r { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
 .r > span.l { width: 92px; color: var(--sub); flex: none; }
 .small { font-size: 12px; color: var(--sub); }
@@ -504,7 +505,7 @@ function drawLadder() {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
     if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
-    const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : col, 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
+    const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : readable(col), 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
     tags(t, r, S.opt.font);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   }
@@ -2031,7 +2032,8 @@ function panel() {
   }).join('');
   // the panel is split into tabs as in ShikaMol: the figure as a whole, the interaction lines, the protein side and the
   // nucleic-acid (or ligand) side
-  const sec = (title, body, open = true) => `<details${open ? ' open' : ''}><summary>${title}</summary>${body}</details>`;
+  // sections stay open: folded ones hid options that were easy to miss
+  const sec = (title, body) => `<div class="sec"><div class="sh">${title}</div>${body}</div>`;
   const pal = (id, v, opts) => `<select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   const PALN = [['okabe', 'Okabe–Ito'], ['default', L('ShikaMol の標準', 'ShikaMol default')], ['pastel', L('パステル', 'Pastel')], ['gray', L('グレー', 'Grey')]];
   const slider = (k, label, title) => { const v = (o.sz && o.sz[k]) || 1; return `<div class="r" title="${title}"><span class="l">${label}</span><input type="range" data-sz="${k}" min="0.5" max="2" step="0.05" value="${v}" style="flex:1"><span class="small" style="width:38px;text-align:right" data-szv="${k}">${Math.round(v * 100)}%</span></div>`; };
@@ -2089,8 +2091,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
       ${isDp() ? `<label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('記号（○△□）', 'Symbol (○△□)')}</label>` : ''}</div>
     <div class="r"><span class="l">${L('表記', 'Format')}</span><select id="oFmt"><option value="1"${o.fmt === '1' ? ' selected' : ''}>K70</option><option value="3"${o.fmt === '3' ? ' selected' : ''}>Lys70</option></select>
       <select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
-    <div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
-    </div>`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
+    ${isDp() || isAx() ? '' : `<div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
+    </div>`}`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
     <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
     <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="background:${x.c};color:${readable(x.c) === x.c ? '#fff' : '#111'};font-weight:bold;padding:0 5px;border-radius:3px">${esc(x.name)}</span>`).join(' ') : L('（未設定）', '(none)'); })()}</div>
@@ -2131,7 +2133,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="small">${L('100% が標準です。', '100% is the default.')}</div>`);
   const tabBar = `<div id="ptabs">${tabs.map(([k, n]) => `<button data-ptab="${k}"${k === ptab ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
   side.innerHTML = tabBar + pane('fig', figTab) + pane('ix', ixTab) + pane('prot', protTab) + (isPP() ? '' : isLig() ? pane('lig', `
-  <details open><summary>${L('リガンド', 'Ligand')} ${esc(ligName())}</summary>
+  <div class="sec"><div class="sh">${L('リガンド', 'Ligand')} ${esc(ligName())}</div>
     <div class="small">${D.lig.parts ? D.lig.parts.map(p => `${esc(p.rn)} ${esc(p.ch)}${p.rs}${esc(p.ic || '')}${p.desc ? ' ' + esc(p.desc) : ''}`).join('<br>') : `${esc(D.lig.desc || '')} ${esc(D.lig.ch)}${D.lig.rs}${esc(D.lig.ic || '')}`} · ${L('原子', 'atoms')} ${D.atoms.length}</div>
     ${D.lig.parts ? `<div class="r"><label><input type="checkbox" id="oLigResLab"${o.ligResLab ? ' checked' : ''}> ${L('残基ごとの名前（斜体の小さい文字）', 'A name for each residue (small italics)')}</label></div>` : ''}
     <div class="r"><span class="l">${L('向き', 'Orientation')}</span><button data-lt="-30">⟲ 30°</button><button data-lt="30">⟳ 30°</button><button data-lt="fx">${L('左右反転', 'Flip ↔')}</button><button data-lt="fy">${L('上下反転', 'Flip ↕')}</button></div>
@@ -2141,7 +2143,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oLigC"${o.ligC ? ' checked' : ''}> ${L('炭素も元素記号で', 'Label carbons too')}</label><label><input type="checkbox" id="oLigTag"${o.ligTag ? ' checked' : ''}> ${L('名前に Chain と番号', 'Chain and number in the name')}</label></div>
     <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
     <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。「側鎖の構造式」では、アミノ酸の側鎖をリガンドと同じ向きに投影して描き、相互作用している原子から線を引きます（主鎖は相互作用しているときだけ描きます）。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. With "Side-chain structures", amino-acid side chains are projected like the ligand and drawn, with lines from the atoms in contact (the main chain only when it takes part). Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
-  </details>`) : pane('nuc', nucTab));
+  </div>`) : pane('nuc', nucTab));
 }
 // drawn side chains are kept between frames while an atom is dragged, and made again on every other change
 const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
@@ -2688,20 +2690,43 @@ function svgText() {
   svg.insertBefore(bg, svg.firstChild);
   return '<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(svg);
 }
-$('#bSvg').onclick = () => { if (!D) return; download(new Blob([svgText()], {type: 'image/svg+xml'}), stem() + '.svg'); msg(L('SVG を保存しました', 'SVG saved')); };
-$('#bPng').onclick = () => {
-  if (!D) return;
+// asks for the file name before saving: the browser's own save dialog where there is one (folder and name), else a
+// simple prompt. The dialog must open within the click, so the content is made after it (a PNG takes a moment)
+const SAVE_TYPES = {svg: ['image/svg+xml', 'SVG'], png: ['image/png', 'PNG'], json: ['application/json', 'JSON']};
+async function saveAs(ext, make, done) {
+  const [mime, desc] = SAVE_TYPES[ext];
+  if (window.showSaveFilePicker && window.top === window) {
+    let h;
+    try { h = await showSaveFilePicker({suggestedName: stem() + '.' + ext, types: [{description: desc, accept: {[mime]: ['.' + ext]}}]}); }
+    catch (e) { if (e.name === 'AbortError') return; h = null; }
+    if (h) {
+      const w = await h.createWritable(); await w.write(await make()); await w.close();
+      return done && done(h.name);
+    }
+  }
+  let name = prompt(L('保存するファイル名', 'File name'), stem() + '.' + ext);
+  if (name == null) return;
+  name = name.trim().replace(/[\\/:*?"<>|]+/g, '_') || stem();
+  if (!new RegExp('\\.' + ext + '$', 'i').test(name)) name += '.' + ext;
+  download(await make(), name);
+  if (done) done(name);
+}
+function pngBlob() {
   // 4× the SVG size: about 300 dpi when the SVG is placed at its natural size (72 pt per inch)
-  const img = new Image(), url = URL.createObjectURL(new Blob([svgText()], {type: 'image/svg+xml'})), k = 4;
-  img.onload = () => {
-    const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
-    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-    URL.revokeObjectURL(url);
-    c.toBlob(b => { download(b, stem() + '.png'); msg(L('PNG を保存しました', 'PNG saved')); }, 'image/png');
-  };
-  img.src = url;
-};
-$('#bSave').onclick = () => { if (!D) return; download(new Blob([JSON.stringify({shikamolDnaMap: 1, data: D, layout: S})], {type: 'application/json'}), stem() + '.json'); };
+  return new Promise(res => {
+    const img = new Image(), url = URL.createObjectURL(new Blob([svgText()], {type: 'image/svg+xml'})), k = 4;
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      c.toBlob(res, 'image/png');
+    };
+    img.src = url;
+  });
+}
+$('#bSvg').onclick = () => { if (D) saveAs('svg', () => new Blob([svgText()], {type: 'image/svg+xml'}), n => msg(L(`SVG を保存しました（${n}）`, `SVG saved (${n})`))); };
+$('#bPng').onclick = () => { if (D) saveAs('png', pngBlob, n => msg(L(`PNG を保存しました（${n}）`, `PNG saved (${n})`))); };
+$('#bSave').onclick = () => { if (D) saveAs('json', () => new Blob([JSON.stringify({shikamolDnaMap: 1, data: D, layout: S})], {type: 'application/json'}), n => msg(L(`セッションを保存しました（${n}）`, `Session saved (${n})`))); };
 $('#bOpen').onclick = () => $('#file').click();
 // a session file dropped anywhere on the page opens like "Open session"
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
