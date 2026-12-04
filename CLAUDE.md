@@ -68,7 +68,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 
 - State: `D` (data), `S` (layout and options, saved per structure name in localStorage
   `shikamol_dnamap_layout:<name>`), `G` (derived ladder). `S.opt.kind` is the layout: `dpV`, `dpH` (graph),
-  `axis` (down the axis), `ladder`. Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  `axis` (down the axis), `ladder`. In the UI `dpV`/`dpH` are 展開図 (unrolled view) and `ladder` is offered as a residue
+  layout of the horizontal one (`#oPlace` value `ladder`, `setKind`); the internal names stay for saved layouts. Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
@@ -98,13 +99,16 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
   type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
-  hal), `draftText(en)` (draft legend, Methods, references), `resultsText(en)` (draft Results paragraph; `#iDoc` switches, `shikaplot_infoDoc`), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
+  hal), `draftText(en)` (draft legend, Methods, references), `resultsText(en)` (draft Results paragraph; both take `short`, from `infoLen` / `#iLen` / `shikaplot_infoLen`; `#iDoc` switches, `shikaplot_infoDoc`), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
   `shikaplot_infoShut`, draft language `shikaplot_infoLang`. Full screen: `setFigOnly` (body class `figonly`, `#fullBtn`, F / Esc).
 - Secondary structure: `sseName`, `tags(t, r, f)` / `tagW` add the chain tag and, with `S.opt.sseTag`, the element after
   every residue name (all views; the axial view puts it in `sub`). Two-column view: `G.ppW` (even box widths, `ppEven`) and
   one bar line per column (`ppSse`).
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
+- Saving: `saveAs(ext, make, done)` (save dialog or prompt for the name). PowerPoint: `pptxBlob()` walks the live `#map` (positions from
+  `getScreenCTM`, styles from `getComputedStyle`), groups stay `p:grpSp` named after the SVG id/class, paths through `pathSegs`/`arcCubics`;
+  written with `zipStore` (stored zip, `crc32`). Halo copies (`.halo`), `.hl` and transparent rects are skipped.
 
 ## Testing
 
