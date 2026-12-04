@@ -83,7 +83,8 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 body.figonly #wrap { overflow: hidden; }
 body.figonly #map { width: 100%; height: 100%; }
 body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar, body.figonly #info { display: none !important; }
-#map { display: block; touch-action: none; user-select: none; }
+/* while something is dragged the frame is not refitted: what leaves it stays visible over the white around it */
+#map { display: block; touch-action: none; user-select: none; overflow: visible; }
 #map [data-drag] { cursor: grab; }
 #map [data-drag]:active { cursor: grabbing; }
 #empty { padding: 40px; color: #5d6670; max-width: 640px; }
@@ -1791,13 +1792,19 @@ function drawNA(gDNA, cs) {
     const fs = {'font-size': 12, 'font-weight': 'bold', fill: col}, fsIn = {'font-size': 10, 'font-weight': 'bold', fill: col};
     // a white copy behind keeps these small labels readable where lines pass (as for residue names)
     // they can be dragged (residue names may be laid out over them); the place is kept like a legend's
-    const nick = (at, t, k) => {
-      const key = `__end:${ch}:${k}`; if (!S.pos[key]) S.pos[key] = [at.x, at.y];
-      const g = el('g', {transform: `translate(${S.pos[key][0].toFixed(1)},${S.pos[key][1].toFixed(1)})`, 'data-drag': key, class: 'nick'}, gDNA), a0 = {x: 0, y: 0, 'text-anchor': at['text-anchor']};
-      el('text', {...a0, ...fsIn, fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', class: 'halo'}, g, t);
-      el('text', {...a0, ...fsIn}, g, t);
-      el('title', {}, g, L('鎖の端（ニック・ギャップ）。ドラッグで移動', 'Strand end (nick or gap); drag to move'));
+    // Every strand-end label can be dragged. Until it is, it follows the strand (its place is set again each time);
+    // once moved by hand it is kept like a residue name. lines: [dx, dy, text, text-anchor] about the label's point
+    const endLab = (x, y, k, lines, f, tip) => {
+      const key = `__end:${ch}:${k}`; if (!S.pos[key] || !movedOf().includes(key)) S.pos[key] = [x, y];
+      const g = el('g', {transform: `translate(${S.pos[key][0].toFixed(1)},${S.pos[key][1].toFixed(1)})`, 'data-drag': key, class: 'nick'}, gDNA);
+      for (const [dx, dy, t, an] of lines) {
+        const a0 = {x: dx, y: dy, 'text-anchor': an};
+        el('text', {...a0, ...f, fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', class: 'halo'}, g, t);
+        el('text', {...a0, ...f}, g, t);
+      }
+      el('title', {}, g, tip || L('鎖の端。ドラッグで移動', 'Strand end; drag to move'));
     };
+    const nick = (at, t, k) => endLab(at.x, at.y, k, [[0, 0, t, at['text-anchor']]], fsIn, L('鎖の端（ニック・ギャップ）。ドラッグで移動', 'Strand end (nick or gap); drag to move'));
     if (G.segs) {
       // helix by helix the strand ends point every way: each label sits beyond its end, upright, along the row
       for (const [n, end] of [[a, 5], [z, 3]]) {
@@ -1806,17 +1813,14 @@ function drawNA(gDNA, cs) {
         const shut = [1, 2].some(d => occ.has(`${w.row}:${w.c + dir * d}`)), out = vPho() + DP.pr;
         const p = shut ? XY(u, sg * out) : XY(u, sg * vSug()), q = shut ? XY(u, sg * (out + 10)) : XY(u + dir * DP.W, sg * vSug()), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, dx = (q[0] - p[0]) / l, dy = (q[1] - p[1]) / l;
         const t = end === 5 ? `5′ ${name}` : '3′', tw = measure(t, 12, true), r = (shut ? 4 : DP.sr + 5) + Math.abs(dx) * tw / 2 + Math.abs(dy) * 7;
-        el('text', {x: (p[0] + dx * r).toFixed(1), y: (p[1] + dy * r + 4).toFixed(1), ...fs, 'text-anchor': 'middle'}, gDNA, t);
+        endLab(p[0] + dx * r, p[1] + dy * r + 4, end, [[0, 0, t, 'middle']], fs);
       }
       continue;
     }
     if (inner(a)) nick(edge(a), `5′ ${name}`, 5);
-    else {
-      el('text', {x: p5[0], y: p5[1] + 4, ...fs, 'text-anchor': anchor(top)}, gDNA, vert() ? `5′` : top ? `${name} 5′` : `5′ ${name}`);
-      if (vert()) el('text', {x: p5[0], y: p5[1] + (top ? -12 : 20), ...fs, 'text-anchor': 'middle'}, gDNA, name);
-    }
+    else endLab(p5[0], p5[1] + 4, 5, vert() ? [[0, 0, '5′', anchor(top)], [0, top ? -16 : 16, name, 'middle']] : [[0, 0, top ? `${name} 5′` : `5′ ${name}`, anchor(top)]], fs);
     if (inner(z)) nick(edge(z), '3′', 3);
-    else el('text', {x: p3[0], y: p3[1] + 4, ...fs, 'text-anchor': anchor(!top)}, gDNA, '3′');
+    else endLab(p3[0], p3[1] + 4, 3, [[0, 0, '3′', anchor(!top)]], fs);
   }
 }
 function drawDp() {
@@ -3048,19 +3052,37 @@ addEventListener('keyup', e => { if (e.key === 'Shift') { shiftDown = false; if 
 const bendReset = {i: -1, t: 0};
 // the arm after bend i back where the bend option puts it; names and labels go with it
 function bendResetArm(i) {
-  const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+  const keep = keepArms();
   delete bendAdjOf()[i]; G.bendPlan = bendPlan();
   for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
   relayout(); saveLayout(); draw();
 }
 function segResetArm(k) {
-  const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+  const keep = keepArms();
   delete segAdjOf()[k]; G.bendPlan = bendPlan();
   for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
   relayout(); saveLayout(); draw();
 }
 // page point → (u, v) before the on-end swap
 const pageUV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
+/* While an arm is turned or moved, every name, strand-end label and legend keeps its place in the frame of one arm.
+   A residue name goes with the arm holding the nucleotides it touches (as autoPlace put it), not with the arm its
+   page point happens to be nearest: below a shifted arm, names of the arm before it would otherwise jump across */
+function keepArms() {
+  const P = G.bendPlan || [], byRes = new Map(), nts = D.nts || [];
+  for (const c of D.contacts || []) for (const r of cRes(c)) if (c.n != null && G.where[c.n]) (byRes.get(r) || byRes.set(r, []).get(r)).push(c);
+  const colArm = list => { list = segMain(list); return armAt(list.reduce((t, c) => t + G.where[c.n].c * DP.W, 0) / list.length); };
+  const endArm = q => { const [, ch, e] = q.split(':'), l = (G.byCh && G.byCh.get(ch) || []).filter(n => G.where[n]); if (!l.length) return null;
+    const n = e === '5' ? l[0] : l[l.length - 1]; return armAt(G.where[n].c * DP.W); };
+  const out = {};
+  for (const [q, v] of Object.entries(S.pos)) {
+    if (q.startsWith('a:')) continue;
+    let k = byRes.has(q) ? colArm(byRes.get(q)) : q.startsWith('__end:') ? endArm(q) : null;
+    if (k == null) k = q.startsWith('__') ? 0 : armAt(UV(v)[0]);     // legends and notes stay where they are
+    out[q] = {uv: k ? armLocal(...pageUV(v), k) : pageUV(v), k: Math.min(k, P.length)};
+  }
+  return out;
+}
 $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
@@ -3075,7 +3097,7 @@ $('#map').addEventListener('pointerdown', e => {
     }
     bendReset.i = k; bendReset.t = now;
     const r = (G.routeInfo || []).find(x => x.key === key); if (!r) return;
-    const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+    const keep = keepArms();
     drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: {o: r.rep.o, q: r.rep.q.slice()}, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
@@ -3083,7 +3105,7 @@ $('#map').addEventListener('pointerdown', e => {
     const [, si, m] = k.split(':'), i = +si, now = performance.now();
     if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; segResetArm(i); e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
-    const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+    const keep = keepArms();
     const g0 = G.segs[i], c = bendArm((g0.c0 + g0.c1) / 2 * DP.W, 0, i);
     drag = {seg: i, mode: m, k, g, here: pageUV([p.x, p.y]), c, a0: {...(segAdjOf()[i] || {})}, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
@@ -3095,7 +3117,7 @@ $('#map').addEventListener('pointerdown', e => {
     bendReset.i = i0; bendReset.t = now;
     // every name, line end and strand-end label moves with its arm: keep each in (u, v) and its arm, and redraw
     const i = +k.slice(7), b = G.bendPlan[i], here = armLocal(...pageUV([p.x, p.y]), i);
-    const keep = Object.fromEntries(Object.entries(S.pos).filter(([q]) => !q.startsWith('a:')).map(([q, v]) => { const uv = UV(v); return [q, {uv, k: armAt(uv[0])}]; }));
+    const keep = keepArms();
     drag = {bend: i, k, g, here, phi0: b.phi, tu0: b.tu, tv0: b.tv, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
@@ -3103,7 +3125,9 @@ $('#map').addEventListener('pointerdown', e => {
   drag = {k, g, keys, p0: [p.x, p.y], start: [...S.pos[k]], starts: Object.fromEntries(keys.map(q => [q, [...S.pos[q]]]))};
   g.setPointerCapture(e.pointerId); e.preventDefault();
 });
-$('#map').addEventListener('pointermove', e => {
+// Moves and the drop are taken from the whole window: a handle is drawn anew while it is dragged, which ends its
+// pointer capture, so outside the figure's frame they would never reach #map and the drag would not end
+window.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.route != null) {
     const p = toSvg(e), now = pageUV([p.x, p.y]), ra = routeAdjOf(), o = (ra[drag.route] ||= {});
@@ -3193,17 +3217,26 @@ function relayoutUnrolled() {
   }
 }
 function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntries(Object.entries(S.pos).filter(([k]) => keep.has(k) || k.startsWith('a:'))); }
-const endDrag = () => {
+// The frame is fitted to the drawing again after a drop; the point under the pointer stays where it is on the
+// screen (by scrolling, or in full screen by moving the view), so what was just dropped does not jump away
+function holdAt(cx, cy, redraw) {
+  const p0 = svgAt(cx, cy); redraw();
+  if (isFig()) { const p1 = svgAt(cx, cy); figView.dx += p0.x - p1.x; figView.dy += p0.y - p1.y; fit(); return; }
+  const sp = $('#map').createSVGPoint(); sp.x = p0.x; sp.y = p0.y; const q = sp.matrixTransform($('#map').getScreenCTM()), w = $('#wrap');
+  w.scrollLeft += q.x - cx; w.scrollTop += q.y - cy;
+}
+const endDrag = e => {
   if (!drag) return;
+  const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f) : f();
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
-  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); draw(); return; }
+  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
-  drag = null; saveLayout(); draw();
+  drag = null; saveLayout(); redo(() => draw());
   hlShow();      // the drawing was made anew: mark the item under the pointer again
 };
-$('#map').addEventListener('pointerup', endDrag);
-$('#map').addEventListener('pointercancel', endDrag);
+window.addEventListener('pointerup', endDrag);
+window.addEventListener('pointercancel', endDrag);
 
 /* ---------- side panel ---------- */
 // each layout keeps its own label positions (S.posK), so switching back finds them where they were
