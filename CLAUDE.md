@@ -138,6 +138,12 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   partner's blocks by the mean row of their partners), `autoPlacePP`, `drawPP` (lines cut at both labels, element bars
   from the current label positions, headings `__pp0`/`__pp1`, symmetry note `__ppSym`). `cRes(c)` gives a contact's residue
   keys in every view.
+- Panel buttons: `segify(side)` (end of `panel()`) turns each select with 2–6 short entries into a `.seg` row of buttons
+  that sets the hidden select and sends `change` (so handlers stay as they were); `SEG_SHORT()` gives short texts per select
+  id and value (the full entry becomes the title); the line-style selects (`data-ty`) stay lists. The nucleic-acid layout
+  (`naLay`: duplex, several helices, helix options, top strand) is in the Figure tab. The bend choice offers straight /
+  struct / step; 'right' and the typed angle (`bendAng`) still work for old layouts and are shown only when set. The
+  angle being set is drawn beside the pointer during a bend drag (`drag.at`, class `ui`).
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
   (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
   `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),

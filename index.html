@@ -40,6 +40,11 @@ aside .sh { font-weight: 600; }
 .r { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
 .r > span.l { width: 92px; color: var(--sub); flex: none; }
 .small { font-size: 12px; color: var(--sub); }
+/* short choices shown as a row of buttons, the chosen one lit (as in ShikaMol): no need to open a list to see them */
+.seg { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.seg button { font-size: 12px; padding: 3px 9px; border-radius: 6px; border: 1px solid #3a414e; background: #1c1f26; color: #cfd3da; white-space: nowrap; }
+.seg button.on { background: #2f6fd6; border-color: #5aa9ff; color: #fff; box-shadow: 0 0 0 2px #5aa9ff44; }
+.seg button:hover:not(.on) { border-color: #5aa9ff88; }
 table.ty { border-collapse: collapse; width: 100%; margin-top: 4px; }
 table.ty td { padding: 2px 3px; }
 input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
@@ -3177,6 +3182,7 @@ window.addEventListener('pointermove', e => {
   }
   if (drag.bend != null) {
     const i = drag.bend, b = G.bendPlan[i], adj = bendAdjOf(), p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), i);
+    drag.at = [p.x, p.y];
     if (drag.tu0 != null) adj[i] = {tu: drag.tu0 + now[0] - drag.here[0], tv: drag.tv0 + now[1] - drag.here[1]};
     else {
       const ang = q => Math.atan2(q[1] - b.vp, q[0] - b.up);
@@ -3191,6 +3197,8 @@ window.addEventListener('pointermove', e => {
       G.bendPlan = bendPlan();
       for (const [q, o] of Object.entries(drag.keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
       draw(true);
+      // the angle being set, beside the pointer (it replaces typing a number); not part of the figure
+      if (drag.tu0 == null && drag.at) { const b2 = G.bendPlan[i]; if (b2) el('text', {x: drag.at[0] + 14, y: drag.at[1] - 10, 'font-size': 13, 'font-weight': 'bold', fill: '#2f6fd6', class: 'ui', stroke: '#fff', 'stroke-width': 3, 'paint-order': 'stroke'}, root, `${Math.round(Math.abs(b2.phi) * 180 / Math.PI)}°`); }
     });
     return;
   }
@@ -3279,6 +3287,18 @@ function panel() {
     : [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('タンパク質', 'Protein')], ['nuc', L('核酸', 'Nucleic acid')]];
   if (!tabs.some(t => t[0] === ptab)) ptab = 'fig';
   const pane = (k, html) => `<div class="ptab${k === ptab ? ' on' : ''}" data-pane="${k}">${html}</div>`;
+  // how the nucleic acid is laid out shapes the whole figure, so it sits in the Figure tab
+  const naLay = isLig() || isPP() ? '' : `
+    ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
+    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
+    ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
+    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
+    <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
+    <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
+    <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
+    <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻. On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
+    <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
+`;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
     <div class="r"><span class="l">${L('相手側の並び', 'Partner order')}</span><select id="oPpOrder"><option value="cross"${o.ppOrder === 'cross' ? ' selected' : ''}>${L('線の交差が少ない順', 'Fewest crossings')}</option><option value="seq"${o.ppOrder === 'seq' ? ' selected' : ''}>${L('配列の順', 'Sequence order')}</option></select></div>
     <div class="r"><span class="l">${L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
@@ -3288,7 +3308,8 @@ function panel() {
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
-    ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（「この図について」の「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、直角に、または折れの先を横に平行にずらして描きます。どれも折れる向きは構造に合わせます', 'Where the duplex bends at a nick or gap (the duplex bend in "About this figure"), the drawn duplex follows: by the angle in the structure, at a right angle, or with the arm beyond set aside in parallel; always towards the side the structure bends to')}"><label>${L('二本鎖の折れ', 'Duplex bend')} <select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ['right', L('直角に折る', 'bent at a right angle')], ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${o.bend && (o.bendMode || 'struct') === 'struct' ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
+    ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（「この図について」の「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、または折れの先を横に平行にずらして描きます。折れる向きは構造に合わせます。角度や位置は図の取っ手（↻・✥）をドラッグして決めます（Shift で 15° ごと）', 'Where the duplex bends at a nick or gap (the duplex bend in "About this figure"), the drawn duplex follows: by the angle in the structure, or with the arm beyond set aside in parallel; towards the side the structure bends to. Set the angle or place by dragging the handles (↻, ✥) on the figure (Shift: 15° steps)')}"><span class="l">${L('二本鎖の折れ', 'Duplex bend')}</span><select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ...(o.bend && o.bendMode === 'right' ? [['right', L('直角に折る', 'bent at a right angle')]] : []), ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${o.bend && (o.bendMode || 'struct') === 'struct' && o.bendAng > 0 ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
+    ${naLay}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
@@ -3342,15 +3363,6 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${chHtml}
 `);
   const nucTab = isLig() || isPP() ? '' : sec(L('DNA', 'DNA'), `
-    ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
-    ${G.segs ? `<div class="r"><span class="l">${L('らせんの並べ方', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
-    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
-    <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
-    <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('リンカーの残基名', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
-    <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
-    <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻. On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
-    <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
     ${G.segs ? '' : `<div class="r"><span class="l">${L('番号', 'Numbering')}</span><select id="oNum"><option value="rel"${o.num === 'rel' ? ' selected' : ''}>${L('中心からの番号（−1, +1）', 'From the centre (−1, +1)')}</option><option value="file"${o.num === 'file' ? ' selected' : ''}>${L('ファイルの残基番号', 'Residue numbers in the file')}</option></select></div>
     <div class="r"><span class="l">${L('+1 にする塩基', '+1 nucleotide')}</span><select id="oPlus1"${o.num === 'rel' ? '' : ' disabled'}>${p1}</select></div>
     <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>`}
@@ -3390,6 +3402,58 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><button data-lt="shape">${L('リガンドの形を作り直す', 'Redo the ligand layout')}</button></div>
     <div class="small">${L('化学構造は、立体構造の原子を最もよく見える面に投影してから、結合の長さ・環の形・角度を整えて描きます。結合次数は ShikaMol が読んだもの（化合物辞書 CCD による）です。原子・残基名・リガンド名はドラッグで動かせます。残基名は、その残基の原子が実際にある側に置きます。「側鎖の構造式」では、アミノ酸の側鎖をリガンドと同じ向きに投影して描き、相互作用している原子から線を引きます（主鎖は相互作用しているときだけ描きます）。環や電荷をもつ基全体との相互作用（πスタッキング、塩橋など）は、その中心に点を付けて線を引きます。', 'The structure is drawn from the 3D atoms: projected on the plane that shows them best, then bond lengths, rings and angles are evened out. Bond orders are those ShikaMol read (from the Chemical Component Dictionary). Atoms, residue names and the ligand name can be dragged. Each residue name is put on the side where its atoms really are. With "Side-chain structures", amino-acid side chains are projected like the ligand and drawn, with lines from the atoms in contact (the main chain only when it takes part). Contacts with a ring or charged group as a whole (π-stacking, salt bridges, …) end at a dot at its centre.')}</div>
   </div>`) : pane('nuc', nucTab));
+  segify(side);
+}
+/* A list with a few short choices becomes a row of buttons with the chosen one lit. The select stays (hidden), so the
+   panel's change handler and the saved options are untouched; a button sets it and sends the same change event.
+   SEG_SHORT gives short button texts for lists whose entries are long; the full entry becomes the button's title */
+const SEG_SHORT = () => ({
+  oKind: {dpV: L('縦・文字', 'Vert. text'), ladderV: L('縦・枠', 'Vert. box'), dpH: L('横・文字', 'Horiz. text'), ladder: L('横・枠', 'Horiz. box'), axis: L('軸方向', 'Axial')},
+  oPlace: {column: L('列にそろえる', 'Columns'), free: L('近くに散らす', 'Near contacts')},
+  oBend: {'': L('折らない', 'Straight'), struct: L('構造の角度', 'As in structure'), right: L('直角', 'Right angle'), step: L('平行にずらす', 'Side by side')},
+  oRot: {diag: L('斜め', 'Slanted'), up: L('縦', 'On end'), flat: L('横', 'Flat')},
+  oSubSt: {line: L('線', 'Line'), fan: L('扇形', 'Sector'), none: L('なし', 'None')},
+  oAxR: {part: L('触れた部分', 'Part'), dist: L('軸からの距離', 'Distance')},
+  oAxLevel: {both: L('両方', 'Both'), res: L('残基', 'Residues'), sse: L('二次構造要素', 'Elements')},
+  oAxZero: {up: L('0° を上', '0° up'), right: L('0° を右', '0° right')},
+  oAxDir: {cw: L('時計回り', 'Clockwise'), ccw: L('反時計回り', 'Counterclockwise')},
+  oAxLab: {near: L('記号の横', 'Beside'), ring: L('外側の円', 'Outer ring')},
+  oResCol: {chain: 'Chain', domain: L('ドメイン', 'Domain'), ss: L('二次構造', 'Sec. structure')},
+  oTag: {none: L('なし', 'None'), sup: L('右肩', 'Superscript'), paren: L('括弧', 'Brackets')},
+  oSty: {box: L('枠', 'Box'), text: L('文字', 'Text')},
+  oNum: {rel: L('中心から', 'From centre'), file: L('ファイルの番号', 'File')},
+  oNtFill: {strand: L('鎖の色', 'Strand colour'), part: L('部分ごと', 'Per part')},
+  oNtNum: {sugar: L('糖の中', 'Sugar'), out: L('外側', 'Outside'), in: L('箱の中', 'Box'), none: L('なし', 'None')},
+  oSegDir: {tidy: L('平行・直角の線', 'Parallel'), struct: L('構造どおり', 'As in structure'), flat: L('向きだけそろえる', 'Aligned')},
+  oSegSide: {struct: L('構造の側', 'Structure'), strand: L('鎖の出る側', 'Strand')},
+  oLinkOut: {out: L('外側にまとめる', 'Outside'), contact: L('触れる位置で', 'By contact'), off: L('線の両側', 'Both sides')},
+  oLigNames: {none: L('なし', 'None'), contact: L('相互作用', 'Interacting'), all: L('すべて', 'All')},
+  oResDraw: {label: L('名前', 'Names'), struct: L('構造式', 'Structure')},
+  oPpOrder: {cross: L('交差が少ない順', 'Fewest crossings'), seq: L('配列の順', 'Sequence')},
+});
+function segify(box) {
+  const SH = SEG_SHORT();
+  for (const sel of box.querySelectorAll('select')) {
+    // the line styles in the interaction table stay lists: a row of buttons on every type would crowd the table
+    if (sel.closest('.seg') || sel.dataset.noseg != null || sel.dataset.ty) continue;
+    const sh = SH[sel.id] || {}, opts = [...sel.options], text = o => sh[o.value] ?? o.textContent.trim();
+    // only lists that fit as one or two short rows
+    if (opts.length < 2 || opts.length > 6 || opts.some(o => text(o).length > 14) || opts.reduce((t, o) => t + text(o).length, 0) > 34) continue;
+    const row = document.createElement('div'); row.className = 'seg';
+    for (const o of opts) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = text(o); b.dataset.v = o.value;
+      const full = o.textContent.trim(); if (full !== b.textContent) b.title = full;
+      if (o.selected) b.classList.add('on'); if (sel.disabled) b.disabled = true;
+      b.onclick = () => {
+        if (sel.value === o.value) return;
+        sel.value = o.value; row.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b));
+        sel.dispatchEvent(new Event('change', {bubbles: true}));
+      };
+      row.append(b);
+    }
+    if (sel.title) row.title = sel.title;
+    sel.hidden = true; sel.after(row);
+  }
 }
 // drawn side chains are kept between frames while an atom is dragged, and made again on every other change
 const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
