@@ -724,11 +724,18 @@ function bendUV(u, v) {
   let x = u, y = v;
   for (let k = P.length - 1; k >= 0; k--) {
     const b = P[k]; if (u <= b.up) continue;
-    const dx = x - b.up, dy = y - b.vp, c = Math.cos(b.phi), sn = Math.sin(b.phi);
-    x = b.up + dx * c - dy * sn; y = b.vp + dx * sn + dy * c;
+    [x, y] = bendStep(b, x, y);
   }
   return [x, y];
 }
+// one bend applied to a point of the arm after it: turned about the pivot, then moved by the shift (tu, tv)
+function bendStep(b, x, y) {
+  const dx = x - b.up, dy = y - b.vp, c = Math.cos(b.phi), sn = Math.sin(b.phi);
+  return [b.up + dx * c - dy * sn + (b.tu || 0), b.vp + dx * sn + dy * c + (b.tv || 0)];
+}
+// a point drawn as part of arm k (0 = before the first bend), whichever side of the bends its u is on
+function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [x, y] = bendStep(G.bendPlan[j], x, y); return [x, y]; }
+const armAt = u => ((G && G.bendPlan) || []).filter(b => u > b.up).length;
 function unbendUV(x, y) {
   const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
   // A point may land in the region of two arms (inside a bend, both arms' rows reach into the corner): it belongs to
@@ -736,7 +743,7 @@ function unbendUV(x, y) {
   let best = null;
   for (let k = P.length; k >= 0; k--) {
     let a = x, b = y;
-    for (let j = 0; j < k; j++) { const q = P[j], dx = a - q.up, dy = b - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
+    for (let j = 0; j < k; j++) { const q = P[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
     const m = Math.min(k === P.length ? Infinity : P[k].up - a, k === 0 ? Infinity : a - P[k - 1].up);
     if (m >= 0 && (!best || m > best.m)) best = {m, p: [a, b]};
   }
@@ -974,7 +981,17 @@ function drawNA(gDNA, cs) {
     list.forEach((n, k) => {
       if (!G.where[n]) return;
       const prev = list[k - 1], linked = prev !== undefined && G.where[prev] && nts[n].rs - nts[prev].rs === 1;
-      if (linked) path += ` M${pt(sugarCorner(prev, 3))} L${pt(dpPoint(n, 'P'))} ${c5Path(n)}`;
+      if (linked) {
+        // across a bend that steps aside, the backbone runs out of one arm and into the other at right angles
+        const ka = armAt(G.where[prev].c * DP.W), kb = armAt(G.where[n].c * DP.W), b = G.bendPlan && G.bendPlan[Math.min(ka, kb)];
+        let step = '';
+        if (ka !== kb && b && (b.tu || b.tv)) {
+          const w = G.where[n], sg = w.row === 0 ? -1 : 1, q = [w.c * DP.W + sg * DP.W / 2, sg * vPho()];
+          const lo = Math.min(ka, kb), at = (k, d) => pt(XY0(...bendArm(q[0] + (k === lo ? d : -d), q[1], k)));
+          step = ` L${at(ka, 0)} L${at(ka, (b.tu || 0) / 2)} L${at(kb, (b.tu || 0) / 2)} L${at(kb, 0)}`;
+        }
+        path += ` M${pt(sugarCorner(prev, 3))}${step || ` L${pt(dpPoint(n, 'P'))}`} ${c5Path(n)}`;
+      }
       else if (nts[n].hasP || touched.has(n + 'P')) path += ` M${pt(dpPoint(n, 'P'))} ${c5Path(n)}`;
       else if (DP.c5) path += ` M${c5Path(n).slice(1)}`;
       if (nts[n].p3 || touched.has(n + 'P3')) path += ` M${pt(sugarCorner(n, 3))} L${pt(dpPoint(n, 'P3'))}`;
@@ -1316,8 +1333,12 @@ function bendPlan() {
     const o = G.cols[b.c0], t = D.nts[o.t].xc1, bt = D.nts[o.b].xc1;
     const across = t && bt ? sub3(t, bt) : null, lean = sub3(b.dB, scale3(b.dA, dot3(b.dB, b.dA)));
     const sTop = across && dot3(lean, across) > 0 ? -1 : 1;      // -1: turns towards the top strand (v < 0)
-    const typed = i === 0 && S.opt.bendAng > 0 ? +S.opt.bendAng : null, ang = typed || b.ang;
-    return {up: (b.c0 + b.c1) / 2 * DP.W, vp: sTop * edge, phi: sTop * ang * Math.PI / 180, ang, side: sTop};
+    const up = (b.c0 + b.c1) / 2 * DP.W, mode = S.opt.bendMode || 'struct';
+    // side by side: the next arm keeps the direction and steps aside by about a duplex width, towards the side the
+    // structure bends to; the strands crossing over are drawn as steps (drawNA)
+    if (mode === 'step') return {up, vp: sTop * edge, phi: 0, ang: 0, side: sTop, tu: DP.W, tv: sTop * (2 * edge + DP.W)};
+    const typed = mode === 'struct' && i === 0 && S.opt.bendAng > 0 ? +S.opt.bendAng : null, ang = mode === 'right' ? 90 : typed || b.ang;
+    return {up, vp: sTop * edge, phi: sTop * ang * Math.PI / 180, ang, side: sTop};
   });
 }
 // where a bend is, in the figure's numbering: "+1/+4" (the last pair of one arm, the first of the next)
@@ -2250,6 +2271,15 @@ $('#map').addEventListener('pointermove', e => {
 // labels the user has dragged, per layout: a new automatic layout after an option change leaves them where they were put
 const movedOf = () => ((S.movedK ||= {})[S.opt.kind] ||= []);
 // the ligand's atoms keep their places: only residue names are laid out again
+// a bend changes every unrolled layout, so the names of the others are laid out again too (those moved by hand stay)
+function relayoutUnrolled() {
+  relayout();
+  for (const k of ['dpV', 'dpH', 'ladder', 'ladderV']) {
+    if (k === S.opt.kind || !S.posK[k]) continue;
+    const keep = new Set((S.movedK || {})[k] || []);
+    S.posK[k] = Object.fromEntries(Object.entries(S.posK[k]).filter(([n]) => keep.has(n)));
+  }
+}
 function relayout() { const keep = new Set(movedOf()); S.pos = Object.fromEntries(Object.entries(S.pos).filter(([k]) => keep.has(k) || k.startsWith('a:'))); }
 const endDrag = () => {
   if (!drag) return;
@@ -2311,7 +2341,7 @@ function panel() {
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
-    ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップの両側の二本鎖の軸の角度（「この図について」の「二本鎖の折れ」）だけ、図の二本鎖を折ります。折れる向きも構造に合わせます', 'Bends the drawn duplex by the angle between the arms on either side of a nick or gap (the duplex bend in "About this figure"), towards the side the structure bends to')}"><label><input type="checkbox" id="oBend"${o.bend ? ' checked' : ''}> ${L('構造に合わせて折る', 'Bend as in the structure')}</label>${o.bend ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
+    ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（「この図について」の「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、直角に、または折れの先を横に平行にずらして描きます。どれも折れる向きは構造に合わせます', 'Where the duplex bends at a nick or gap (the duplex bend in "About this figure"), the drawn duplex follows: by the angle in the structure, at a right angle, or with the arm beyond set aside in parallel; always towards the side the structure bends to')}"><label>${L('二本鎖の折れ', 'Duplex bend')} <select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ['right', L('直角に折る', 'bent at a right angle')], ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>${o.bend && (o.bendMode || 'struct') === 'struct' ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
@@ -2420,8 +2450,8 @@ $('#side').addEventListener('change', e => {
     case 'oKind': return setKind(t.value);
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
-    case 'oBend': o.bend = t.checked; relayout(); panel(); return redraw();
-    case 'oBendAng': o.bendAng = +t.value || 0; relayout(); return redraw();
+    case 'oBend': o.bend = !!t.value; if (t.value) o.bendMode = t.value; relayoutUnrolled(); panel(); return redraw();
+    case 'oBendAng': o.bendAng = +t.value || 0; relayoutUnrolled(); return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
@@ -2764,6 +2794,16 @@ function draftText(en, short = infoShort()) {
     : en
     ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
     : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}${subTxt}`;
+  // how the bend is drawn, so the angles on the page are not read as measured ones
+  const drawn = G && G.bendPlan && G.bendPlan.length ? G.bendPlan : null, mode = S.opt.bendMode || 'struct';
+  if (drawn && bends.length) {
+    const typed = mode === 'struct' && S.opt.bendAng > 0 ? Math.round(+S.opt.bendAng) : 0;
+    const st = Lx(`（構造では約 ${Math.round(bends[0].ang)}°）`, ` (about ${Math.round(bends[0].ang)}° in the structure)`);
+    marks.push(mode === 'step' ? Lx(`折れの先の二本鎖は、平行にずらして横に並べた${st}。`, ` The arm beyond the bend is set aside in parallel${st}.`)
+      : mode === 'right' ? Lx(`折れは、構造で折れる向きに直角で描いた${st}。`, ` The bend is drawn as a right angle, towards the side the structure bends to${st}.`)
+      : typed ? Lx(`折れは ${typed}° で描いた（構造では約 ${Math.round(bends[0].ang)}°）。`, ` The bend is drawn at ${typed}° (about ${Math.round(bends[0].ang)}° in the structure).`)
+      : Lx('折れは、構造の角度と向きで描いた。', ' The bend is drawn at the angle and towards the side found in the structure.'));
+  }
   legend += marks.join('');
   const crit = types.map(t => [t, critOf(t, en)]).filter(x => x[1]);
   const methods = en
