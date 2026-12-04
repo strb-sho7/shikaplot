@@ -267,8 +267,23 @@ function buildLadder() {
     }
   }
   chs.forEach(c => { if (!(c in row)) row[c] = 0; });
-  const top = chs.filter(c => row[c] === 0).flatMap(c => byCh.get(c));
-  const bot = chs.filter(c => row[c] === 1).flatMap(c => byCh.get(c)).reverse();     // drawn 3'→5', left to right
+  // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
+  // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
+  // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
+  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
+  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
+  const order = side => {
+    const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
+    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
+    const ks = new Map(rows[side].map(c => [c, key(c)]));
+    // chains with no partner keep their place at the end
+    rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
+  };
+  if (rows[0].length > 1 || rows[1].length > 1) {
+    const more = rows[0].length >= rows[1].length ? 0 : 1;
+    order(1 - more); order(more); order(1 - more); order(more);
+  }
+  const [top, bot] = lists();     // bottom drawn 3'→5', left to right
   const cols = top.map(i => ({t: i, b: -1}));
   const colObj = new Map(top.map((i, k) => [i, cols[k]]));
   for (const i of bot) { const j = partner[i]; if (j >= 0 && colObj.has(j) && colObj.get(j).b < 0) { colObj.get(j).b = i; colObj.set(i, colObj.get(j)); } }
@@ -413,33 +428,41 @@ function labelSize(r) {
   return [w + (S.opt.style === 'box' ? 10 : 4), f + (S.opt.style === 'box' ? 7 : 3)];
 }
 /* first layout: each residue next to what it touches, on the side of the strand it touches most, stacked to avoid overlaps */
+// boxed names stacked outwards from the strands, in rows (horizontal) or columns (on end). Works in (u, v): u along
+// the helix, v across it; on end a column is as wide as the widest name
 function autoPlace(cs, keep) {
-  const R = resByKey(), by = new Map();
+  const R = resByKey(), by = new Map(), V = vert();
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
+  const along = sz => V ? sz[1] : sz[0];
+  const wMax = Math.max(0, ...[...by.keys()].map(k => R.get(k) ? labelSize(R.get(k))[0] : 0));
+  const step = V ? wMax + 10 : S.opt.font + 12, first = V ? 26 + wMax / 2 : 34;
   const items = [];
   for (const [k, list] of by) {
     if (keep && S.pos[k]) continue;
-    const pts = list.map(c => ntPoint(c.n, c.part));
-    const x = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+    const pts = list.map(c => UV(ntPoint(c.n, c.part)));
+    const u = pts.reduce((s, p) => s + p[0], 0) / pts.length;
     const nTop = list.filter(c => G.where[c.n].row === 0).length;
-    items.push({k, x, side: nTop * 2 >= list.length ? 0 : 1, size: labelSize(R.get(k))});
+    items.push({k, u, side: nTop * 2 >= list.length ? 0 : 1, size: labelSize(R.get(k))});
   }
-  items.sort((a, b) => a.x - b.x);
+  items.sort((a, b) => a.u - b.u);
   const levels = [[], []], gap = 4;
   // labels already placed by the user are obstacles too
   if (keep) for (const [k, p] of Object.entries(S.pos)) {
     if (!by.has(k) || !R.get(k)) continue;
-    const sz = labelSize(R.get(k)), side = p[1] < (Y.tP + Y.bP) / 2 ? 0 : 1;
-    const lv = Math.max(0, Math.round(side === 0 ? (Y.tP - 34 - p[1]) / (S.opt.font + 12) : (p[1] - Y.bP - 34) / (S.opt.font + 12)));
-    (levels[side][lv] ||= []).push([p[0] - sz[0] / 2, p[0] + sz[0] / 2]);
+    const sz = labelSize(R.get(k)), [u, v] = UV(p), side = v < 0 ? 0 : 1;
+    const lv = Math.max(0, Math.round((Math.abs(v) - Y.bP - first) / step));
+    (levels[side][lv] ||= []).push([u - along(sz) / 2, u + along(sz) / 2]);
   }
+  // on end a name is short along the helix, so before opening another column it may slide up or down a little
+  // (within about a nucleotide); flat names are long, and the rows stay as they were
+  const slide = it => { if (!V) return [0]; const h = along(it.size) + gap, out = [0]; for (let j = 1; j * h <= DP.W * 1.2; j++) out.push(j * h, -j * h); return out; };
   for (const it of items) {
-    const lv = levels[it.side], a = it.x - it.size[0] / 2 - gap, b = it.x + it.size[0] / 2 + gap;
-    let n = 0;
-    while ((lv[n] || []).some(([p, q]) => a < q && b > p)) n++;
-    (lv[n] ||= []).push([a, b]);
-    const dy = 34 + n * (S.opt.font + 12);
-    S.pos[it.k] = [it.x, it.side === 0 ? Y.tP - dy : Y.bP + dy];
+    const lv = levels[it.side], half = along(it.size) / 2 + gap, free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
+    let n = 0, du = 0;
+    for (;; n++) { const f = slide(it).find(d => free(n, it.u + d)); if (f !== undefined) { du = f; break; } }
+    (lv[n] ||= []).push([it.u + du - half, it.u + du + half]);
+    const d = Y.bP + first + n * step;
+    S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d);
   }
 }
 
@@ -515,14 +538,21 @@ function drawLadder() {
     const pr = S.pos[b.r], pm = S.pos[b.m], e1 = lineEnds(pr, labelSize(R.get(b.r)), pm, 0, 0), e2 = lineEnds(pm, labelSize(R.get(b.m)), pr, 0, 0);
     return [e1[0], e1[1], e2[0], e2[1]];
   });
-  // the centre line between −1 and +1
-  const ys = Object.values(S.pos).map(p => p[1]);
-  const y0 = Math.min(Y.tP - 30, ...ys) - 6, y1 = Math.max(Y.bP + 30, ...ys) + 6;
-  if (S.opt.num === 'rel' && S.opt.mid) el('line', {x1: colX(S.opt.plus1) - DP.W / 2, x2: colX(S.opt.plus1) - DP.W / 2, y1: y0, y2: y1, stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA);
-  const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
+  // the centre line between −1 and +1, across the helix
+  const vs = shownRes.map(k => UV(S.pos[k])[1]);
+  const v0 = Math.min(Y.tP - 30, ...vs) - 6, v1 = Math.max(Y.bP + 30, ...vs) + 6, um = colX(S.opt.plus1) - DP.W / 2;
+  if (S.opt.num === 'rel' && S.opt.mid) { const a = XY(um, v0), b = XY(um, v1); el('line', {x1: a[0], x2: b[0], y1: a[1], y2: b[1], stroke: '#6b7280', 'stroke-width': 1, 'stroke-dasharray': '5 4'}, gDNA); }
   const csL = br.length ? cs.concat({t: 'metal'}) : cs;
-  legends(csL, R, shownRes, [xs[0], y1 + 24]);
-  if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, y1 + 24]);
+  // legends below a horizontal ladder, to the right of one on end
+  if (vert()) {
+    const bb = root.getBBox(), at = [bb.x + bb.width + 40, bb.y + 10];
+    legends(csL, R, shownRes, [at[0], at[1] + 260]);
+    if (S.opt.legend) dpLegend(csL, R, shownRes, at);
+  } else {
+    const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
+    legends(csL, R, shownRes, [xs[0], v1 + 24]);
+    if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, v1 + 24]);
+  }
 }
 function legends(cs, R, shownRes, at) {
   if (S.opt.legend) {
@@ -597,7 +627,9 @@ const SSC = {H: {c: '#56B4E9', ja: 'ヘリックス', en: 'Helix'}, E: {c: '#F0E
   X: {c: '#8c8c8c', ja: 'リガンドなど', en: 'Ligand/other'}};
 const STRAND_DEF = ['#009E73', '#0072B2', '#D55E00', '#CC79A7', '#E69F00', '#56B4E9'];
 const DOM_DEF = ['#0072B2', '#D55E00', '#009E73', '#CC79A7', '#E69F00', '#56B4E9', '#7f7f7f', '#000000'];
-const vert = () => S.opt.kind === 'dpV';
+const vert = () => S.opt.kind === 'dpV' || S.opt.kind === 'ladderV';
+// the boxed-name layout of the unrolled view ("2"), horizontal ('ladder', its old name) or on end
+const isLad = () => S.opt.kind === 'ladder' || S.opt.kind === 'ladderV';
 const XY = (u, v) => vert() ? [v, u] : [u, v];
 const UV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
 const isRNA = nt => /^[ACGUI]$/.test(nt.rn);
@@ -787,7 +819,7 @@ function dpSizes() {
   const z = S.opt.sz || {}, kz = k => z[k] || 1;
   DP.bu = 9 * kz('B'); DP.bv = 12 * kz('B'); DP.sr = (S.opt.ntNum === 'sugar' ? 11 : 8) * kz('S'); DP.pr = 4 * kz('P'); DP.pd = 2 + DP.pr;
   DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A'); DP.lk = S.opt.glyLink ? 8 * kz('A') : 0; DP.c5 = S.opt.c5 ? 0.8 * DP.sr : 0;
-  DP.W = Math.max((S.opt.kind === 'ladder' ? 40 : 30) * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
+  DP.W = Math.max((S.opt.kind === 'ladder' ? 40 : S.opt.kind === 'ladderV' ? 34 : 30) * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
 }
 // the nucleic acid as in a structural formula: base box, sugar pentagon with C1′ towards the base, C3′–P–C5′ backbone,
 // 2′-OH stubs on ribose, groove-edge marks; used by the graph views and the ladder
@@ -1007,7 +1039,7 @@ function dpLegend(cs, R, shownRes, at) {
     txt(198, y2, (en ? o.en : o.ja) + (k > 1 ? (en ? ' (H-bonds)' : '（水素結合の数）') : '')); y2 += 17;
   }
   // residues: domains, chains or secondary structure (the ladder has its own legend of name boxes)
-  if (S.opt.kind !== 'ladder') {
+  if (!isLad()) {
     y2 += 6;
     txt(170, y2, en ? 'Residues' : '残基', null, true); y2 += 17;
     if (S.opt.resCol === 'domain') {
@@ -1928,8 +1960,7 @@ const toSvg = e => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = e.cl
 /* which side of the nucleic acid a residue name is on, so a chain's residues on the two sides form separate groups.
    The view down the axis and the ligand view have no sides: a chain moves as one */
 function sideOf(p) {
-  if (isDp()) return UV(p)[1] < 0 ? 0 : 1;
-  if (!isAx() && !isLig() && !isPP()) return p[1] < (Y.tP + Y.bP) / 2 ? 0 : 1;
+  if (isDp() || isLad()) return UV(p)[1] < 0 ? 0 : 1;
   return 0;
 }
 // with Shift held (or "move by chain" on), a residue drags its whole group: the same chain on the same side
@@ -2051,8 +2082,8 @@ function panel() {
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order).')}</div>
 `) : sec(L('図の型', 'Layout'), `
-    <div class="r"><select id="oKind"><option value="dpV"${o.kind === 'dpV' ? ' selected' : ''}>${L('展開図（縦）', 'Unrolled (vertical)')}</option><option value="dpH"${o.kind === 'dpH' || o.kind === 'ladder' ? ' selected' : ''}>${L('展開図（横）', 'Unrolled (horizontal)')}</option><option value="axis"${o.kind === 'axis' ? ' selected' : ''}>${L('軸方向から（角度）', 'Down the axis (angles)')}</option></select></div>
-    ${isDp() || o.kind === 'ladder' ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.kind !== 'ladder' && o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.kind !== 'ladder' && o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option>${o.kind === 'dpV' ? '' : `<option value="ladder"${o.kind === 'ladder' ? ' selected' : ''}>${L('近くに散らす・横書きの名前（旧はしご図）', 'Near what they touch, flat names (former ladder)')}</option>`}</select></div>` : ''}
+    <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
@@ -2107,13 +2138,13 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
 `);
   const nucTab = isLig() || isPP() ? '' : sec(L('DNA', 'DNA'), `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    <div class="r"><span class="l">${L(isDp() && o.kind === 'dpV' ? '左に置く鎖' : '上に置く鎖', o.kind === 'dpV' ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>
+    <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>
     <div class="r"><span class="l">${L('番号', 'Numbering')}</span><select id="oNum"><option value="rel"${o.num === 'rel' ? ' selected' : ''}>${L('中心からの番号（−1, +1）', 'From the centre (−1, +1)')}</option><option value="file"${o.num === 'file' ? ' selected' : ''}>${L('ファイルの残基番号', 'Residue numbers in the file')}</option></select></div>
     <div class="r"><span class="l">${L('+1 にする塩基', '+1 nucleotide')}</span><select id="oPlus1"${o.num === 'rel' ? '' : ' disabled'}>${p1}</select></div>
     <div class="r"><label><input type="checkbox" id="oMid"${o.mid ? ' checked' : ''}> ${L('−1 と +1 の間に中心線', 'Centre line between −1 and +1')}</label></div>
     <div class="r"><label><input type="checkbox" id="oLet"${o.letters ? ' checked' : ''}> ${L('塩基の文字', 'Base letters')}</label></div>
     <div class="small">${L('塩基対の判定：ワトソン・クリック型（相補的な塩基でプリン N1–ピリミジン N3 ≤ 3.9 Å）、フーグスティーン型（プリン N7–ピリミジン N3 ≤ 3.5 Å）、その他（ミスマッチなど。塩基の N/O どうし ≤ 3.4 Å が 2 組以上）の順。対のない塩基は点線の枠で描きます。', 'Base pairs, in this order: Watson–Crick (complementary bases, purine N1 – pyrimidine N3 ≤ 3.9 Å), Hoogsteen (purine N7 – pyrimidine N3 ≤ 3.5 Å), other (two or more base N/O pairs ≤ 3.4 Å). Unpaired bases have a dashed outline.')}</div>
-`) + (isDp() || o.kind === 'ladder' ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
+`) + (isDp() || isLad() ? sec(L('ヌクレオチドの描き方', 'Nucleotides'), `
     <div class="r"><span class="l">${L('塩基の塗り', 'Nucleotide fill')}</span><select id="oNtFill"><option value="strand"${o.ntFill === 'strand' ? ' selected' : ''}>${L('接触した塩基を鎖の色で', 'Contacted ones in strand colour')}</option><option value="part"${o.ntFill === 'part' ? ' selected' : ''}>${L('触れた部分（塩基・糖・リン酸）ごと', 'Each touched part (base, sugar, phosphate)')}</option></select></div>
     <div class="r"><span class="l">${L('塩基の番号', 'Numbers')}</span><select id="oNtNum"><option value="sugar"${o.ntNum === 'sugar' ? ' selected' : ''}>${L('糖（五角形）の中', 'In the sugar pentagon')}</option><option value="out"${o.ntNum === 'out' ? ' selected' : ''}>${L('リン酸の外側', 'Outside')}</option><option value="in"${o.ntNum === 'in' ? ' selected' : ''}>${L('塩基の箱の中（例：G13）', 'In the base box (e.g. G13)')}</option><option value="none"${o.ntNum === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
     <div class="r"><label><input type="checkbox" id="oGroove"${o.grooves ? ' checked' : ''}> ${L('主溝側・副溝側の印（主溝 ━ ／副溝 ･･･）', 'Groove marks (major ━ / minor ･･･)')}</label></div>
@@ -2158,10 +2189,8 @@ $('#side').addEventListener('change', e => {
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
   switch (t.id) {
-    case 'oKind': return setKind(t.value === 'dpH' && o.kind === 'ladder' ? 'ladder' : t.value);
-    case 'oPlace': if (t.value === 'ladder') return setKind('ladder');
-      o.place = t.value; if (o.kind === 'ladder') return setKind('dpH');
-      relayout(); return redraw();
+    case 'oKind': return setKind(t.value);
+    case 'oPlace': o.place = t.value; relayout(); return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
