@@ -58,7 +58,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 #sbar::after { content: ""; position: absolute; top: 50%; left: 2px; width: 3px; height: 44px; margin-top: -22px; border-radius: 2px; background: #5a6375; }
 #sbar:hover, #sbar.drag { background: #2f3642; }
 #right { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
-#wrap { flex: 1; min-height: 0; overflow: auto; position: relative; background: #fff; }
+#wrap { flex: 1; min-height: 0; overflow: auto; position: relative; background: #fff; touch-action: none; }
 /* the info pane under the figure (like ShikaMol's result pane): what is drawn, by which criteria, and a draft legend.
    It is not part of the figure, so it never goes into the SVG or PNG */
 #ibar { flex: none; height: 6px; background: #232831; cursor: ns-resize; touch-action: none; border-top: 1px solid var(--line); position: relative; }
@@ -2357,6 +2357,19 @@ function fit() {
   svg.setAttribute('viewBox', vb.map(v => v.toFixed(1)).join(' '));
   svg.setAttribute('width', (vb[2] * S.opt.zoom).toFixed(0));
   svg.setAttribute('height', (vb[3] * S.opt.zoom).toFixed(0));
+  // Room around the figure, half the view on every side, so it can be scrolled (two fingers, or dragging the white
+  // background) any way, even when it is narrower than the view; a new figure or layout starts in the middle
+  const w = $('#wrap');
+  if (isFig()) { svg.style.margin = ''; return; }
+  const mx = Math.round(w.clientWidth / 2), my = Math.round(w.clientHeight / 2);
+  svg.style.margin = `${my}px ${mx}px`;
+  const key = (mapId || '') + '|' + S.opt.kind;
+  if (fit.key !== key) {
+    fit.key = key;
+    // again on the next frame: the info pane below may still change the height of the view
+    const mid = () => { w.scrollLeft = (w.scrollWidth - w.clientWidth) / 2; w.scrollTop = (w.scrollHeight - w.clientHeight) / 2; };
+    mid(); requestAnimationFrame(() => { const m2 = [Math.round(w.clientWidth / 2), Math.round(w.clientHeight / 2)]; svg.style.margin = `${m2[1]}px ${m2[0]}px`; mid(); });
+  }
 }
 
 /* ---------- the ligand diagram ----------
@@ -2988,9 +3001,21 @@ $('#wrap').addEventListener('wheel', e => {
 let gz = 1;
 document.addEventListener('gesturestart', e => { if (e.target.closest && e.target.closest('#wrap')) { e.preventDefault(); gz = zoomNow(); } });
 document.addEventListener('gesturechange', e => { if (e.target.closest && e.target.closest('#wrap')) { e.preventDefault(); zoomAt(gz * e.scale, e.clientX, e.clientY); } });
+// the room around the figure follows the size of the view (side panel or info pane resized), keeping what is seen
+new ResizeObserver(() => {
+  const svg = $('#map'), w = $('#wrap'); if (isFig() || !svg.style.marginLeft) return;
+  const ox = parseFloat(svg.style.marginLeft) || 0, oy = parseFloat(svg.style.marginTop) || 0, mx = Math.round(w.clientWidth / 2), my = Math.round(w.clientHeight / 2);
+  if (mx === ox && my === oy) return;
+  svg.style.margin = `${my}px ${mx}px`; w.scrollLeft += mx - ox; w.scrollTop += my - oy;
+}).observe($('#wrap'));
 const touches = new Map(); let panPrev = null;
 const twoMid = () => { const [a, b] = [...touches.values()]; return {x: (a.p[0] + b.p[0]) / 2, y: (a.p[1] + b.p[1]) / 2, d: Math.hypot(a.p[0] - b.p[0], a.p[1] - b.p[1])}; };
-$('#map').addEventListener('pointerdown', e => {
+// taken on #wrap, so the white room around the figure moves it too (but not a press on a scrollbar)
+$('#wrap').addEventListener('pointerdown', e => {
+  const W = $('#wrap'), wr = W.getBoundingClientRect();
+  if (e.target === W && (e.clientX - wr.left > W.clientWidth || e.clientY - wr.top > W.clientHeight)) return;
+  // only the figure and the white room around it: dialogs and buttons laid over the view keep their clicks
+  if (e.target !== W && !e.target.closest('#map')) return;
   const item = !!e.target.closest('[data-drag]');
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, {p: [e.clientX, e.clientY], item});
@@ -2998,23 +3023,23 @@ $('#map').addEventListener('pointerdown', e => {
     if (touches.size === 2) {
       if (drag) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; draw(true); }
       const m = twoMid(); panPrev = {...m, z: zoomNow(), d0: m.d};
-      $('#map').setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); return;
+      $('#wrap').setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); return;
     }
   }
   if (item || (e.pointerType === 'mouse' && e.button !== 0)) return;
   touches.set(e.pointerId, {p: [e.clientX, e.clientY], item: false}); panPrev = {x: e.clientX, y: e.clientY};
-  $('#map').setPointerCapture(e.pointerId); $('#map').style.cursor = 'grabbing';
+  $('#wrap').setPointerCapture(e.pointerId); $('#wrap').style.cursor = 'grabbing';
 }, true);
-$('#map').addEventListener('pointermove', e => {
+$('#wrap').addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId); if (!t) return;
   t.p = [e.clientX, e.clientY];
   if (touches.size >= 2) { if (!panPrev || panPrev.d0 == null) return; const m = twoMid(); panBy(m.x - panPrev.x, m.y - panPrev.y); zoomAt(panPrev.z * m.d / (panPrev.d0 || 1), m.x, m.y); panPrev.x = m.x; panPrev.y = m.y; return; }
   if (t.item || !panPrev) return;
   panBy(e.clientX - panPrev.x, e.clientY - panPrev.y); panPrev = {x: e.clientX, y: e.clientY};
 });
-const panEnd = e => { if (!touches.delete(e.pointerId)) return; $('#map').style.cursor = ''; const r = [...touches.values()][0]; panPrev = r && !r.item ? {x: r.p[0], y: r.p[1]} : null; };
-$('#map').addEventListener('pointerup', panEnd);
-$('#map').addEventListener('pointercancel', panEnd);
+const panEnd = e => { if (!touches.delete(e.pointerId)) return; $('#wrap').style.cursor = ''; const r = [...touches.values()][0]; panPrev = r && !r.item ? {x: r.p[0], y: r.p[1]} : null; };
+$('#wrap').addEventListener('pointerup', panEnd);
+$('#wrap').addEventListener('pointercancel', panEnd);
 const toSvg = e => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
 /* which side of the nucleic acid a residue name is on, so a chain's residues on the two sides form separate groups.
    The view down the axis and the ligand view have no sides: a chain moves as one */
@@ -4111,6 +4136,7 @@ const stem = () => (D ? D.name : 'map').replace(/\.[a-z]+$/i, '').replace(/[^\w.
 function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
 function svgText() {
   const svg = $('#map').cloneNode(true);
+  svg.removeAttribute('style');     // the room around it on the page is not part of the figure
   svg.querySelectorAll('title, .hl, .ui').forEach(t => t.remove());
   svg.querySelectorAll('[data-drag]').forEach(g => g.removeAttribute('data-drag'));
   svg.querySelectorAll('rect[fill="transparent"]').forEach(r => r.remove());

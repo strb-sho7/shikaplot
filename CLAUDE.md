@@ -157,6 +157,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
   `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, Ctrl + wheel on `#wrap`); in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
+  Outside full screen `fit()` puts a margin of half the view round `#map` (kept in step by a ResizeObserver on `#wrap`) and
+  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` (the figure and the
+  white room, not overlays or scrollbars); `svgText()` drops the margin style.
   Dragging: moves and drops are taken on `window` (a handle drawn anew loses its pointer capture); `#map` has
   `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point
   under the pointer stays put: scroll, or `figView` in full screen). Arm and helix drags keep names with `keepArms()`
