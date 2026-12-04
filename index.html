@@ -148,6 +148,7 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div class="small" data-t="解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。|The analysis (interaction criteria, secondary structure, bond orders) is ShikaMol's own, run hidden inside this page; the first load takes a few seconds.">解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。</div>
   </div><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
   <div id="figTools"><button id="ntBtn" hidden data-t="塩基を動かす|Move nucleotides" data-tt="オンの間だけ、塩基をドラッグでずらせます（誤って動かさないように、ふだんはオフ）。Ctrl+Z で元に戻せます|While on, nucleotides can be dragged aside (off by default, so they are not moved by mistake). Ctrl+Z undoes">塩基を動かす</button>
+  <button id="midBtn" data-t="◎ 中央へ|◎ Centre" data-tt="図を表示欄の真ん中に戻します（拡大率はそのまま。C キー）|Brings the figure back to the middle of the view (the zoom stays; C key)">◎ 中央へ</button>
   <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button></div>
   <div id="ibar" data-tt="ドラッグで欄の高さを変更（ダブルクリックで元の高さ）|Drag to change the height (double-click for the default)"></div>
   <div id="info" hidden></div></div>
@@ -829,6 +830,7 @@ function layoutScore(P) {
   try {
     const cs = shownContacts(), csP = withBridges(cs, bridges(cs));
     if (isDp()) autoPlaceDp(csP, true); else autoPlace(csP, true);
+    placeMissing(csP);
     // on the page: (u, v) after bending, swapped in the vertical views
     const pg = q => XY0(q[0], q[1]), R = resByKey();
     // a linker nucleotide takes the room of what is drawn of it (on one side of its line), not a helix's width
@@ -1153,10 +1155,21 @@ function draw(noFit) {
   if (!noFit) fit();
   infoUpdate();
 }
+// whatever the layout could not place (it should not happen) is put beside what it touches, so one missing name never
+// stops the whole drawing
+function placeMissing(cs) {
+  const by = new Map(); cs.forEach(c => { if (G.where[c.n]) (by.get(c.r) || by.set(c.r, []).get(c.r)).push(c); });
+  for (const [k, list] of by) {
+    if (S.pos[k]) continue;
+    const p = list.map(c => dpPoint(c.n, c.part, c.g)).filter(Boolean); if (!p.length) continue;
+    const x = p.reduce((a, q) => a + q[0], 0) / p.length, y = p.reduce((a, q) => a + q[1], 0) / p.length, top = G.where[list[0].n].row === 0;
+    const [u, v] = UV([x, y]); S.pos[k] = XY(u, v + (top ? -1 : 1) * (dpBase() + 20));
+  }
+}
 function drawLadder() {
   ladderSizes(); G.bendPlan = bendPlan();
   const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
-  autoPlace(csP, true);
+  autoPlace(csP, true); placeMissing(csP);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
   drawNA(gDNA, cs);
   // lines: one per residue, nucleotide part and type; the closest atom pair is kept for the tooltip
@@ -1641,8 +1654,14 @@ function autoPlaceDp(cs, keep) {
     const span = Math.max(1, G.cols.length) * DP.W;
     // helix by helix, each helix's names stay along it (its columns and half the gaps beside it)
     const groups = G.segs ? G.segs.map(g => ({lo: (g.c0 - SEG_GAP / 2) * DP.W, hi: (g.c1 + SEG_GAP / 2) * DP.W})) : [null];
+    // a name whose nucleotides lie beyond every helix's columns (a nucleotide moved by hand, a round loop reaching out)
+    // goes with the nearest helix: left out, it would have no place and the drawing would stop at its line
+    if (G.segs) for (const it of items) {
+      const d = g => it.ideal < g.lo ? g.lo - it.ideal : it.ideal > g.hi ? it.ideal - g.hi : 0;
+      it.grp = groups.reduce((a, g) => d(g) < d(a) ? g : a, groups[0]);
+    }
     for (const grp of groups) for (const side of [0, 1]) {
-      const list = items.filter(it => it.side === side && (!grp || it.ideal >= grp.lo && it.ideal <= grp.hi)).sort((a, b) => a.ideal - b.ideal);
+      const list = items.filter(it => it.side === side && (!grp || it.grp === grp)).sort((a, b) => a.ideal - b.ideal);
       if (!list.length) continue;
       list.forEach(it => { it.size = it.ext.along + (vert() || S.opt.rot !== 'flat' ? 3 : 10); });
       // the number of columns: chosen, or as many as the names need to stay near what they touch
@@ -1894,7 +1913,7 @@ function drawDp() {
   dpSizes(); G.bendPlan = bendPlan();
   const R = resByKey(), cs = shownContacts();
   const br = bridges(cs), csP = withBridges(cs, br);
-  autoPlaceDp(csP, true);
+  autoPlaceDp(csP, true); placeMissing(csP);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gRes = el('g', {id: 'residues'}, root);
   drawNA(gDNA, cs);
     // the centre line between −1 and +1, across the helix
@@ -3025,8 +3044,8 @@ function drawPP() {
 
 /* ---------- dragging labels and legends ---------- */
 let drag = null;
-/* Zoom with two fingers (pinch on a touch screen or a trackpad) or Ctrl + wheel, about the point under them; move by
-   dragging the white background (or with two fingers). Dragging a name, line handle or helix handle still moves it */
+/* Zoom with the wheel (two fingers up and down on a trackpad), a pinch or Ctrl + wheel, about the point under them;
+   move by dragging the white background (Shift + wheel and sideways swipes still scroll). Dragging a name, line handle or helix handle still moves it */
 const svgAt = (x, y) => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(svg.getScreenCTM().inverse()); };
 function zoomAt(z, cx, cy) {
   if (!D || !root) return;
@@ -3047,7 +3066,10 @@ function panBy(dx, dy) {
   const w = $('#wrap'); w.scrollLeft -= dx; w.scrollTop -= dy;
 }
 $('#wrap').addEventListener('wheel', e => {
-  if (!e.ctrlKey && !e.metaKey) return;
+  // the wheel (two fingers up and down on a trackpad) zooms: the figure is moved by dragging. Shift + wheel and
+  // sideways swipes still scroll
+  if (e.shiftKey && !e.ctrlKey && !e.metaKey) return;
+  if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
   // a trackpad pinch sends many small steps, a mouse wheel few large ones: about 20 % a notch
   const dy = e.deltaMode ? e.deltaY * 33 : e.deltaY, k = Math.abs(dy) >= 40 ? 0.0018 : 0.01;
   e.preventDefault(); zoomAt(zoomNow() * Math.exp(-dy * k), e.clientX, e.clientY);
@@ -3504,8 +3526,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
-    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with two fingers (pinch) or Ctrl + wheel on the figure; drag the white background to move it')}"></div>
-    <div class="small">${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールで拡大・縮小、白い背景のドラッグで移動。', 'On the figure: pinch or Ctrl + wheel to zoom, drag the white background to move.')}</div>
+    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上でホイール（トラックパッドは 2 本指の上下）かピンチでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with the wheel (two fingers up and down on a trackpad) or a pinch on the figure; drag the white background to move it')}"></div>
+    <div class="small">${L('図の上でホイール（2 本指の上下）かピンチで拡大・縮小、白い背景のドラッグで移動（Shift + ホイールでスクロール）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'On the figure: wheel (two fingers up and down) or pinch to zoom, drag the white background to move (Shift + wheel scrolls). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらせます（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only; two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
@@ -4231,12 +4253,16 @@ function setFigOnly(on) {
   $('#fullBtn').textContent = L(...$('#fullBtn').dataset.t.split('|'));
 }
 $('#fullBtn').onclick = () => setFigOnly(!figOnly);
+// the figure back in the middle of the view, at the zoom it has (full screen: the view's own shift is undone)
+function centreFig() { if (!D) return; if (isFig()) { figView.dx = figView.dy = 0; fit(); } else { fit.key = null; fit(); } }
+$('#midBtn').onclick = centreFig;
 $('#ntBtn').onclick = () => { ntEdit = !ntEdit; $('#ntBtn').classList.toggle('on', ntEdit); hov = null; if (D) draw(true);
   msg(ntEdit ? L('塩基をドラッグでずらせます。終わったらもう一度押してください', 'Nucleotides can be dragged aside; press again when done') : L('塩基は動かないようにしました', 'Nucleotides are fixed again')); };
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && figOnly) setFigOnly(false); });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
   if (e.key === 'f' || e.key === 'F') { if (D) { e.preventDefault(); setFigOnly(!figOnly); } }
+  else if (e.key === 'c' || e.key === 'C') { if (D) { e.preventDefault(); centreFig(); } }
   else if (e.key === 'Escape' && figOnly && !document.fullscreenElement) setFigOnly(false);
 });
 
