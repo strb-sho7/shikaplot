@@ -148,6 +148,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
   `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, Ctrl + wheel on `#wrap`); in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
+  Dragging: moves and drops are taken on `window` (a handle drawn anew loses its pointer capture); `#map` has
+  `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point
+  under the pointer stays put: scroll, or `figView` in full screen). Arm and helix drags keep names with `keepArms()`
+  (a residue goes with the arm of the nucleotides it touches, strand-end labels with their end, legends stay).
+  Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
   type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
