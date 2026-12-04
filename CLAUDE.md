@@ -105,7 +105,12 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used
   by `bendPlan`; `unbendUV` then picks the nearest helix axis; corners, steps and bend text skip them). Handles `segHandles`
   (`__seg:<k>:m|r`), `segResetArm`, `#bSegReset`. `segMain` places a residue by the helix it touches most; `autoPlaceDp`
-  packs names helix by helix. Strand ends in `drawNA` have their own branch. `ntNumber` uses residue numbers.
+  packs names helix by helix; with tidy, `dpUnclash` then moves overlapping names apart (`unclash` with `nameBox`, the page box of a
+  graph-view name as `drawDp` draws it). Clearest layout (`S.opt.segOpt`, default on): `layoutPick` tries each stack's four ways
+  (`tidyPlace(st, force)`, ways in `G.tidyCh`, local costs in `G.tidyCost`, only those within `SEG_SLACK`·W of the cheapest),
+  a stack at a time, scored by `layoutScore` (names placed on a copy of `S.pos`; overlaps and crossings, `segX`, `segBox`, `boxX`;
+  parts in `G.scoreParts`); kept in `S.segPick[kind]` with a hash of what it depends on, `relayout()` when it is chosen anew.
+  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones. Strand ends in `drawNA` have their own branch. `ntNumber` uses residue numbers.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
