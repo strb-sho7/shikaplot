@@ -81,8 +81,10 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 #info textarea { font-family: inherit; width: 100%; height: 118px; resize: vertical; font-size: 12px; line-height: 1.4; }
 @media (max-width: 1100px) { #info .ib { grid-template-columns: 1fr 1fr; } #info .ib > :last-child { grid-column: 1 / -1; } }
 @media (max-width: 760px) { #info .ib { grid-template-columns: 1fr; } }
-#fullBtn { position: absolute; top: 8px; right: 22px; z-index: 4; background: #262b34e6; }
-#right:not(.has) #fullBtn { display: none; }
+#figTools { position: absolute; top: 8px; right: 22px; z-index: 4; display: flex; gap: 6px; }
+#figTools button { background: #262b34e6; }
+#figTools button.on { background: #2f6fd6; border-color: #5aa9ff; color: #fff; }
+#right:not(.has) #figTools { display: none; }
 /* full screen: only the figure, as in ShikaMol */
 /* the figure is scaled to fill the screen; dragging works through the SVG's own coordinates, so it is unaffected */
 body.figonly #wrap { overflow: hidden; }
@@ -145,7 +147,8 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div class="small" id="srcMsg"></div>
     <div class="small" data-t="解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。|The analysis (interaction criteria, secondary structure, bond orders) is ShikaMol's own, run hidden inside this page; the first load takes a few seconds.">解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。</div>
   </div><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button>
+  <div id="figTools"><button id="ntBtn" hidden data-t="塩基を動かす|Move nucleotides" data-tt="オンの間だけ、塩基をドラッグでずらしたり、押して出る ↻ で回したりできます（誤って動かさないように、ふだんはオフ）。Ctrl+Z で元に戻せます|While on, nucleotides can be dragged aside, and turned with the ↻ that appears when one is pressed (off by default, so they are not moved by mistake). Ctrl+Z undoes">塩基を動かす</button>
+  <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button></div>
   <div id="ibar" data-tt="ドラッグで欄の高さを変更（ダブルクリックで元の高さ）|Drag to change the height (double-click for the default)"></div>
   <div id="info" hidden></div></div>
 </main>
@@ -1138,6 +1141,7 @@ function draw(noFit) {
   const svg = $('#map');
   svg.innerHTML = '';
   if (!D) return;
+  $('#ntBtn').hidden = !(isDp() || isLad());
   root = el('g', {'font-family': FONT}, svg);
   lineIndex = new Map();
   if (G) G.bendPlan = null;     // set again by the unrolled views; the other views are never bent
@@ -1363,13 +1367,20 @@ const XYk = (u, v, k) => (G && G.bendPlan && G.bendPlan.length) ? XY0(...bendArm
    line ending on it) goes through NX/NXk, so the shape stays whole and the backbone and contacts follow */
 const ntAdjOf = () => ((S.ntAdj ||= {})[S.opt.kind] ||= {});
 const ntKey = n => { const t = D.nts[n]; return `${t.ch}:${t.rs}${t.ic || ''}`; };
-function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1]) ? o : null; }
+function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1] || o[2]) ? o : null; }
+// the move mode for single nucleotides (off by default so they are not moved by mistake), and the one last pressed
+let ntEdit = false, ntSel = null;
 const ntArm = n => armAt(G.where[n].c * DP.W);
 // a point of nucleotide n: on a round loop turned and moved there (loopPlan), then shifted by hand
 function ntUV(n, u, v) {
   const t = G.loopT && G.loopT[n], o = ntOff(n);
-  if (t) { const du = u - t.u0; [u, v] = [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; }
-  return o ? [u + o[0], v + o[1]] : [u, v];
+  const lp = (u, v) => { if (!t) return [u, v]; const du = u - t.u0; return [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; };
+  [u, v] = lp(u, v);
+  if (!o) return [u, v];
+  // turned by hand about its sugar (o[2], radians in the frame of its arm), then shifted
+  if (o[2]) { const w = G.where[n], [pu, pv] = lp(w.c * DP.W, (w.row === 0 ? -1 : 1) * vSug()), c = Math.cos(o[2]), sn = Math.sin(o[2]), du = u - pu, dv = v - pv;
+    [u, v] = [pu + c * du - sn * dv, pv + sn * du + c * dv]; }
+  return [u + o[0], v + o[1]];
 }
 const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n));
 function NX(n, u, v) { return ntMoved(n) ? XYk(...ntUV(n, u, v), ntArm(n)) : XY(u, v); }
@@ -1788,7 +1799,7 @@ function drawNA(gDNA, cs) {
   const strandFill = S.opt.ntFill === 'strand';
   nts.forEach((nt, n) => {
     const w = G.where[n]; if (!w) return;
-    const u = w.c * DP.W, s = w.row === 0 ? -1 : 1, g = el('g', {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`, 'data-drag': `__nt:${n}`, cursor: 'move'}, gNt), sc = strandColor(nt.ch);
+    const u = w.c * DP.W, s = w.row === 0 ? -1 : 1, g = el('g', ntEdit ? {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`, 'data-drag': `__nt:${n}`, cursor: 'move'} : {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`}, gNt), sc = strandColor(nt.ch);
     const part = (key, col, off) => touched.has(n + key) ? col : off;
     // drawn upright about its centre, then turned with its arm when the duplex is bent
     const rectUV = (u0, u1, v0, v1, a) => { const p = XY0(Math.min(u0, u1), Math.min(v0, v1)), q = XY0(Math.max(u0, u1), Math.max(v0, v1));
@@ -1829,8 +1840,18 @@ function drawNA(gDNA, cs) {
       const q = NX(n, u, s * (vPho() + DP.pr + 7));
       el('text', {x: q[0].toFixed(1), y: (q[1] + 3).toFixed(1), 'font-size': 8, 'text-anchor': 'middle', fill: '#6b7280'}, g, ntNumber(n));
     }
-    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}\n` + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back)'));
+    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}` + (ntEdit ? '\n' + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）。押すと出る ↻ で回す', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back); turn it with the ↻ that appears when pressed') : ''));
   });
+  // the nucleotide last pressed in the move mode gets a handle at the end of its base: dragging it turns the
+  // nucleotide about its sugar (Shift: 15° steps); not part of the figure (class ui)
+  if (ntEdit && ntSel != null && G.where[ntSel]) {
+    const w = G.where[ntSel], s = w.row === 0 ? -1 : 1, u = w.c * DP.W, a = NX(ntSel, u, s * (DP.off - DP.bv - 14)), b = NX(ntSel, u, s * vSug());
+    el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1), class: 'ui', stroke: '#2563eb', 'stroke-width': 1, 'stroke-dasharray': '2 2'}, gDNA);
+    const h = el('g', {class: 'ui bendh', transform: `translate(${a[0].toFixed(1)},${a[1].toFixed(1)})`, 'data-drag': `__ntr:${ntSel}`, cursor: 'grab'}, gDNA);
+    el('circle', {r: 8, fill: '#fff', 'fill-opacity': 0.9, stroke: '#2563eb', 'stroke-width': 1.5}, h);
+    el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 10, fill: '#2563eb', 'font-weight': 'bold'}, h, '↻');
+    el('title', {}, h, L('ドラッグでこの塩基を回す（Shift で 15° ごと、素早く 2 回押すと向きを元に戻す）', 'Drag to turn this nucleotide (Shift: 15° steps; two quick clicks put its direction back)'));
+  }
   // 5′/3′ and the strand names, beyond the ends of each strand
   const occ = new Set(G.where.filter(Boolean).map(w => `${w.row}:${w.c}`));
   for (const [ch, list] of G.byCh) {
@@ -3215,13 +3236,23 @@ $('#map').addEventListener('pointerdown', e => {
     drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: {o: r.rep.o, q: r.rep.q.slice()}, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
+  if (k.startsWith('__ntr:')) {
+    // the turn handle: two quick presses put the nucleotide's direction back
+    const n = +k.slice(6), key = ntKey(n), now = performance.now(), adj = ntAdjOf();
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (adj[key]) { adj[key][2] = 0; if (!ntOff(n)) delete adj[key]; } saveLayout(); draw(true); e.preventDefault(); return; }
+    bendReset.i = k; bendReset.t = now;
+    const a = ntArm(n), w = G.where[n], o = (adj[key] || [0, 0, 0]).slice(), q = ntUV(n, w.c * DP.W, (w.row === 0 ? -1 : 1) * vSug());
+    drag = {ntr: n, arm: a, k, g, piv: q, here: armLocal(...pageUV([p.x, p.y]), a), o0: o, keys: [], start: [0, 0]};
+    g.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   if (k.startsWith('__nt:')) {
     // a nucleotide shifted by hand: two quick presses put it back
     const n = +k.slice(5), key = ntKey(n), now = performance.now(), adj = ntAdjOf();
-    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; delete adj[key]; saveLayout(); draw(); e.preventDefault(); return; }
+    ntSel = n;
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; delete adj[key]; saveLayout(); draw(true); e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
     const a = ntArm(n);
-    drag = {nt: n, arm: a, k, g, here: armLocal(...pageUV([p.x, p.y]), a), o0: (adj[key] || [0, 0]).slice(), keys: [], start: [0, 0]};
+    drag = {nt: n, arm: a, k, g, here: armLocal(...pageUV([p.x, p.y]), a), o0: (adj[key] || [0, 0, 0]).slice(), keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__seg:')) {
@@ -3281,11 +3312,21 @@ window.addEventListener('pointermove', e => {
     });
     return;
   }
+  if (drag.ntr != null) {
+    const p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), drag.arm), c = drag.piv, ang = q => Math.atan2(q[1] - c[1], q[0] - c[0]);
+    let r = (drag.o0[2] || 0) + ang(now) - ang(drag.here);
+    if (e.shiftKey) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
+    r = Math.atan2(Math.sin(r), Math.cos(r));
+    ntAdjOf()[ntKey(drag.ntr)] = [drag.o0[0] || 0, drag.o0[1] || 0, Math.round(r * 1000) / 1000];
+    drag.moved = true;
+    if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } });
+    return;
+  }
   if (drag.nt != null && drag.route == null) {
     // in the frame of the nucleotide's arm; with Shift only across its strand (or across the joining line)
     const p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), drag.arm), o0 = drag.o0;
     const du = e.shiftKey ? 0 : now[0] - drag.here[0], dv = now[1] - drag.here[1];
-    ntAdjOf()[ntKey(drag.nt)] = [Math.round((o0[0] + du) * 10) / 10, Math.round((o0[1] + dv) * 10) / 10];
+    ntAdjOf()[ntKey(drag.nt)] = [Math.round((o0[0] + du) * 10) / 10, Math.round((o0[1] + dv) * 10) / 10, o0[2] || 0];
     drag.moved = true;
     if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } });
     return;
@@ -3370,7 +3411,7 @@ const endDrag = e => {
   const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
   // a nucleotide nudged by hand: the names stay where they are (the header's 自動調整 lays them out again)
-  if (drag.nt != null && drag.route == null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
+  if ((drag.nt != null && drag.route == null) || drag.ntr != null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
   if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
@@ -3379,6 +3420,36 @@ const endDrag = e => {
 };
 window.addEventListener('pointerup', endDrag);
 window.addEventListener('pointercancel', endDrag);
+/* Undo (Ctrl/⌘+Z) and redo (Ctrl/⌘+Shift+Z, Ctrl+Y): the layout and options (S) after each finished step. A step ends
+   with a drop or a click (pointerup) or a changed control (change); whatever the drawing set at the same time (names
+   laid out anew) belongs to that step. The derived ladder is built again on the way back, since options such as the
+   helix layout change it */
+const UNDO = {past: [], future: [], cur: null};
+function undoReset() { UNDO.past = []; UNDO.future = []; UNDO.cur = S ? JSON.stringify(S) : null; }
+function undoCheck() {
+  if (!S || drag) return;
+  const now = JSON.stringify(S);
+  if (UNDO.cur != null && now !== UNDO.cur) { UNDO.past.push(UNDO.cur); if (UNDO.past.length > 80) UNDO.past.shift(); UNDO.future = []; }
+  UNDO.cur = now;
+}
+window.addEventListener('pointerup', () => setTimeout(undoCheck, 0));
+document.addEventListener('change', () => setTimeout(undoCheck, 0));
+function undoGo(back) {
+  if (!S || drag) return;
+  undoCheck();
+  const from = back ? UNDO.past : UNDO.future, to = back ? UNDO.future : UNDO.past;
+  if (!from.length) return msg(back ? L('これ以上は戻せません', 'Nothing to undo') : L('やり直す操作はありません', 'Nothing to redo'));
+  to.push(UNDO.cur); S = JSON.parse(from.pop());
+  if (!isLig() && !isPP()) buildLadder();
+  if (G) G.frag = {};
+  panel(); redraw(); saveLayout(); UNDO.cur = JSON.stringify(S);
+  msg(back ? L('元に戻しました（Ctrl+Shift+Z でやり直し）', 'Undone (Ctrl+Shift+Z to redo)') : L('やり直しました', 'Redone'));
+}
+addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.closest('input[type=text], input[type=number], input:not([type]), textarea, [contenteditable]')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' || k === 'y') { if (!D) return; e.preventDefault(); undoGo(k === 'z' && !e.shiftKey); }
+});
 
 /* ---------- side panel ---------- */
 // each layout keeps its own label positions (S.posK), so switching back finds them where they were
@@ -3468,7 +3539,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with two fingers (pinch) or Ctrl + wheel on the figure; drag the white background to move it')}"></div>
     <div class="small">${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールで拡大・縮小、白い背景のドラッグで移動。', 'On the figure: pinch or Ctrl + wheel to zoom, drag the white background to move.')}</div>
-    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、塩基も 1 つずつドラッグでずらせます（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元の位置。バルジを外へ出すときなどに）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views each nucleotide can be dragged aside too (Shift: across the strand only; two quick clicks put it back), e.g. to show a bulge. Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
+    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらしたり（Shift で鎖と垂直な向きだけ）、押すと出る ↻ で回したりできます（素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only) or turned with the ↻ that appears when it is pressed (two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
@@ -4193,6 +4264,8 @@ function setFigOnly(on) {
   $('#fullBtn').textContent = L(...$('#fullBtn').dataset.t.split('|'));
 }
 $('#fullBtn').onclick = () => setFigOnly(!figOnly);
+$('#ntBtn').onclick = () => { ntEdit = !ntEdit; if (!ntEdit) ntSel = null; $('#ntBtn').classList.toggle('on', ntEdit); hov = null; if (D) draw(true);
+  msg(ntEdit ? L('塩基を動かせます（ドラッグでずらす、押して出る ↻ で回す）。終わったらもう一度押してください', 'Nucleotides can be moved (drag to shift, ↻ to turn); press again when done') : L('塩基は動かないようにしました', 'Nucleotides are fixed again')); };
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && figOnly) setFigOnly(false); });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -4495,7 +4568,7 @@ function start(data, layout) {
   setName();
   $('#empty').style.display = 'none';
   if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else if (isPP()) { S.opt.kind = 'pp'; G = {}; } else buildLadder();
-  panel(); draw(); saveLayout();
+  panel(); draw(); saveLayout(); undoReset();
 }
 function setName() {
   $('#name').textContent = `${D.name}${isPP() ? ` — ${D.pp.chA} ⇄ ${D.pp.chB === '*' ? L(D.pp.chA + ' 以外', 'all but ' + D.pp.chA) : D.pp.chB}` : ''}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;

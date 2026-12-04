@@ -168,10 +168,13 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`h.rt` + `h.rb` of a helix with `h.loop`) on a circle through the closing pair's sugars, as `G.loopT[n]` {u0, x, y, c, s} (move and turn of
   the whole nucleotide about its column on the axis), applied by `ntUV` before the hand shift; `g.loopU`/`g.loopV` (reach of the loop) feed
   the ↻ handle and the boxes in `segRoutes`.
-  Nucleotides shifted by hand: `S.ntAdj[kind][ch:rs+ic] = [du, dv]` in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
+  Nucleotides moved by hand only in the move mode (`ntEdit`, button `#ntBtn` in `#figTools` beside `#fullBtn`; `ntSel` = the one last pressed,
+  which gets a turn handle `__ntr:<n>` at its base end): `S.ntAdj[kind][ch:rs+ic] = [du, dv, rot]` (rot about the sugar, in `ntUV`) in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
   to every part drawn in `drawNA` and to `dpPoint`, `sugarCorner`, `c5Path`, `o2Point`, `pentaUV(…, n)` (so lines follow); each nucleotide
   `<g>` has `data-drag="__nt:<n>"` (drag: `drag.nt` without `drag.route`; Shift = across only; two quick presses reset; names are not laid out
   again). Cleared by `#bResetAll` and by the options that rebuild the helices.
+  Undo: `UNDO` (past/future/cur JSON snapshots of `S`), `undoCheck` after each pointerup and change, `undoGo` (Ctrl/⌘+Z, Ctrl+Shift+Z / Ctrl+Y;
+  rebuilds G with `buildLadder`), `undoReset` in `start()`.
   Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
