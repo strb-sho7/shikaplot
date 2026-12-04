@@ -156,10 +156,10 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   Other contacts: `types.cont.on` (default off) alone decides both their lines and residues with only them (the old `onlyCont`
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
   `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, the wheel on `#wrap`: plain wheel zooms too,
-  Shift + wheel and sideways swipes scroll); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
+  Shift + wheel and sideways swipes scroll; moving is the right or middle mouse button anywhere on the view, or one finger on the white room); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
   Outside full screen `fit()` puts a margin of half the view round `#map` (kept in step by a ResizeObserver on `#wrap`) and
-  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` (the figure and the
+  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` in capture (the figure and the
   white room, not overlays or scrollbars); `svgText()` drops the margin style.
   Dragging: moves and drops are taken on `window` (a handle drawn anew loses its pointer capture); `#map` has
   `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point

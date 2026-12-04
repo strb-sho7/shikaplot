@@ -3045,7 +3045,7 @@ function drawPP() {
 /* ---------- dragging labels and legends ---------- */
 let drag = null;
 /* Zoom with the wheel (two fingers up and down on a trackpad), a pinch or Ctrl + wheel, about the point under them;
-   move by dragging the white background (Shift + wheel and sideways swipes still scroll). Dragging a name, line handle or helix handle still moves it */
+   move by dragging with the right mouse button, or a finger on the white room (Shift + wheel and sideways swipes still scroll). Dragging a name, line handle or helix handle still moves it */
 const svgAt = (x, y) => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(svg.getScreenCTM().inverse()); };
 function zoomAt(z, cx, cy) {
   if (!D || !root) return;
@@ -3103,10 +3103,16 @@ $('#wrap').addEventListener('pointerdown', e => {
       $('#wrap').setPointerCapture(e.pointerId); e.stopPropagation(); e.preventDefault(); return;
     }
   }
-  if (item || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  // with a mouse the right (or middle) button moves the view, also over names and handles, since the left button
+  // selects and drags; a finger or pen on the white room still moves it
+  const mouse = e.pointerType === 'mouse';
+  if (mouse ? e.button !== 2 && e.button !== 1 : item) return;
+  if (mouse) { e.stopPropagation(); e.preventDefault(); }
   touches.set(e.pointerId, {p: [e.clientX, e.clientY], item: false}); panPrev = {x: e.clientX, y: e.clientY};
   $('#wrap').setPointerCapture(e.pointerId); $('#wrap').style.cursor = 'grabbing';
 }, true);
+// the browser's menu would open at the end of a right drag
+$('#wrap').addEventListener('contextmenu', e => { if (e.target === $('#wrap') || e.target.closest('#map')) e.preventDefault(); });
 $('#wrap').addEventListener('pointermove', e => {
   const t = touches.get(e.pointerId); if (!t) return;
   t.p = [e.clientX, e.clientY];
@@ -3526,8 +3532,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
-    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上でホイール（トラックパッドは 2 本指の上下）かピンチでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with the wheel (two fingers up and down on a trackpad) or a pinch on the figure; drag the white background to move it')}"></div>
-    <div class="small">${L('図の上でホイール（2 本指の上下）かピンチで拡大・縮小、白い背景のドラッグで移動（Shift + ホイールでスクロール）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'On the figure: wheel (two fingers up and down) or pinch to zoom, drag the white background to move (Shift + wheel scrolls). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
+    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上でホイール（トラックパッドは 2 本指の上下）かピンチでも拡大・縮小できます。右ボタンでドラッグすると図が動きます', 'You can also zoom with the wheel (two fingers up and down on a trackpad) or a pinch on the figure; drag the white background to move it')}"></div>
+    <div class="small">${L('図の上でホイール（2 本指の上下）かピンチで拡大・縮小、右ボタンのドラッグで移動（タッチ画面は白い背景を 1 本指で。Shift + ホイールでスクロール）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'On the figure: wheel (two fingers up and down) or pinch to zoom, drag with the right button to move (on a touch screen, one finger on the white background; Shift + wheel scrolls). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらせます（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only; two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
