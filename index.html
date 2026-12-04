@@ -447,7 +447,7 @@ function autoPlace(cs, keep) {
   const wArm = [];
   const stepOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? w + 10 : S.opt.font + 12, V ? S.opt.font + 12 : w + 10); };
   const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? 26 + w / 2 : 34, V ? 34 : 26 + w / 2); };
-  const items = [], unbent = f => { const P0 = G.bendPlan; G.bendPlan = null; try { return f(); } finally { G.bendPlan = P0; } };
+  const items = [];
   for (const [k, list] of by) {
     if (keep && S.pos[k]) continue;
     // u from the straight helix: on the outside of a bend a page point may lie in reach of both arms
@@ -731,13 +731,16 @@ function bendUV(u, v) {
 }
 function unbendUV(x, y) {
   const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
-  // try the arm with the most turns applied first; a point belongs to the first arm whose region it lands in
+  // A point may land in the region of two arms (inside a bend, both arms' rows reach into the corner): it belongs to
+  // the arm whose ends it is furthest from, which splits the corner along the line halving it
+  let best = null;
   for (let k = P.length; k >= 0; k--) {
     let a = x, b = y;
     for (let j = 0; j < k; j++) { const q = P[j], dx = a - q.up, dy = b - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
-    if ((k === P.length || a <= P[k].up) && (k === 0 || a > P[k - 1].up)) return [a, b];
+    const m = Math.min(k === P.length ? Infinity : P[k].up - a, k === 0 ? Infinity : a - P[k - 1].up);
+    if (m >= 0 && (!best || m > best.m)) best = {m, p: [a, b]};
   }
-  return [x, y];
+  return best ? best.p : [x, y];
 }
 const XY = (u, v) => { const q = bendUV(u, v); return XY0(q[0], q[1]); };
 const UV = p => vert() ? unbendUV(p[1], p[0]) : unbendUV(p[0], p[1]);
@@ -842,13 +845,33 @@ function dpExt(r) {
 }
 const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14);
 // non-overlapping places along a line, each as near its ideal place as the others allow
+// runs f on the straight helix: on the outside of a bend a page point may lie in reach of both arms, so places along
+// the helix are read before bending
+function unbent(f) { const P0 = G.bendPlan; G.bendPlan = null; try { return f(); } finally { G.bendPlan = P0; } }
 function pack1D(items) {
   const n = items.length; if (!n) return;
+  const sp = i => (items[i - 1].size + items[i].size) / 2;
   const a = items.map(it => it.ideal), b = a.slice();
-  for (let i = 1; i < n; i++) a[i] = Math.max(a[i], a[i - 1] + (items[i - 1].size + items[i].size) / 2);
-  for (let i = n - 2; i >= 0; i--) b[i] = Math.min(b[i], b[i + 1] - (items[i + 1].size + items[i].size) / 2);
+  for (let i = 1; i < n; i++) a[i] = Math.max(a[i], a[i - 1] + sp(i));
+  for (let i = n - 2; i >= 0; i--) b[i] = Math.min(b[i], b[i + 1] - sp(i + 1));
   // both passes are feasible, so is their mean; it keeps the column centred on its residues
   items.forEach((it, i) => { it.at = (a[i] + b[i]) / 2; });
+  // limits (the corner of a bend): pushed out of them, the names beyond move along
+  if (!items.some(it => it.lo != null || it.hi != null)) return;
+  for (let i = 0; i < n; i++) items[i].at = Math.max(items[i].at, items[i].lo ?? -Infinity, i ? items[i - 1].at + sp(i) : -Infinity);
+  for (let i = n - 1; i >= 0; i--) items[i].at = Math.min(items[i].at, items[i].hi ?? Infinity, i < n - 1 ? items[i + 1].at - sp(i + 1) : Infinity);
+}
+// Inside a bend, names of the two arms meet in the corner. A name keeps to its own arm's side of the line halving
+// the corner (outside, just to its own arm): dist is how far its outer end stands from the inner edge, half its half-size along the helix. Gives
+// the limit on u (lo on the arm after the bend, hi before it), or null
+function cornerLim(side, u, dist, half) {
+  let lo = null, hi = null;
+  for (const b of (G && G.bendPlan) || []) {
+    // outside the bend the arms part, and a name only has to stay on its own arm
+    const md = (b.vp < 0 ? 0 : 1) !== side ? half : half + dist / Math.max(Math.tan((Math.PI - b.ang * Math.PI / 180) / 2), 0.2);
+    if (u > b.up) lo = Math.max(lo ?? -Infinity, b.up + md); else hi = Math.min(hi ?? Infinity, b.up - md);
+  }
+  return {lo, hi};
 }
 function autoPlaceDp(cs, keep) {
   const R = resByKey(), by = new Map();
@@ -858,7 +881,7 @@ function autoPlaceDp(cs, keep) {
   for (const [k, list] of by) {
     const ext = dpExt(R.get(k)); step = Math.max(step, ext.across + 12);
     if (keep && S.pos[k]) continue;
-    const u = list.reduce((a, c) => a + UV(dpPoint(c.n, c.part, c.g))[0], 0) / list.length;
+    const u = unbent(() => list.reduce((a, c) => a + UV(dpPoint(c.n, c.part, c.g))[0], 0) / list.length);
     const nTop = list.filter(c => G.where[c.n].row === 0).length;
     items.push({k, ideal: u, side: nTop * 2 >= list.length ? 0 : 1, ext, w: list.filter(c => c.t !== 'cont').length * 10 + list.length});
   }
@@ -870,8 +893,10 @@ function autoPlaceDp(cs, keep) {
       list.forEach(it => { it.size = it.ext.along + (vert() || S.opt.rot !== 'flat' ? 3 : 10); });
       // the number of columns: chosen, or as many as the names need to stay near what they touch
       const total = list.reduce((a, it) => a + it.size, 0), lanes = +S.opt.lanes || Math.max(1, Math.ceil(total / (span * 1.6)));
+      const edge = vPho() + DP.pr;
       for (let l = 0; l < lanes; l++) {
         const lane = list.filter((it, i) => i % lanes === l);
+        lane.forEach(it => Object.assign(it, cornerLim(side, it.ideal, v0 + inset + l * step + it.ext.across - edge, it.size / 2)));
         pack1D(lane);
         const v = v0 + l * step + inset;
         lane.forEach(it => { S.pos[it.k] = XY(it.at, side === 0 ? -v : v); });
@@ -888,15 +913,18 @@ function autoPlaceDp(cs, keep) {
     const lv = Math.max(0, Math.round((Math.abs(v) - v0 - inset) / step));
     (levels[side][lv] ||= []).push([u - ext.along / 2, u + ext.along / 2]);
   }
+  const edge = vPho() + DP.pr;
   for (const it of items) {
     const lv = levels[it.side], h = it.ext.along / 2 + gap;
     const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - h < q && u + h > p);
+    // a place in the corner of a bend moves out along its arm
+    const out = (n, u) => { const m = cornerLim(it.side, u, v0 + inset + n * step + it.ext.across - edge, h); return Math.min(Math.max(u, m.lo ?? -Infinity), m.hi ?? Infinity); };
     let n = 0, u = it.ideal;
     for (;; n++) {
       const tries = [0];
       for (let d = 4; d <= DP.W * 1.2; d += 4) tries.push(d, -d);
-      const d = tries.find(d => free(n, it.ideal + d));
-      if (d !== undefined) { u = it.ideal + d; break; }
+      const d = tries.find(d => free(n, out(n, it.ideal + d)));
+      if (d !== undefined) { u = out(n, it.ideal + d); break; }
     }
     (lv[n] ||= []).push([u - h, u + h]);
     const v = v0 + n * step + inset;
@@ -1088,10 +1116,15 @@ function drawDp() {
       const v = UV([x, y])[1], f = S.opt.font, d = sym ? R0 + 3 : 1;
       // horizontal map, names slanted or on end so they read upwards; above the DNA a name starts at the line,
       // below it ends there
-      const rot = !vert() && S.opt.rot !== 'flat', tg = rot ? el('g', {transform: `rotate(${S.opt.rot === 'up' ? -90 : -45})`}, g) : g;
-      const at = vert() ? {x: v < 0 ? -d : d, y: f * 0.36, 'text-anchor': v < 0 ? 'end' : 'start'}
-        : rot ? {x: v < 0 ? d : -d, y: f * 0.36, 'text-anchor': v < 0 ? 'start' : 'end'}
-        : {x: 0, y: v < 0 ? -d - 1 : d + f * 0.78, 'text-anchor': 'middle'};
+      // on an arm turned by a bend the name turns with it, and is turned round where it would read upside down
+      let rot = !vert() && S.opt.rot !== 'flat', deg = rot ? (S.opt.rot === 'up' ? -90 : -45) : 0, flip = false;
+      if (G.bendPlan && G.bendPlan.length) { const tu = turnAt(...UV([x, y])); if (Math.abs(tu) > 0.5) { deg += tu; rot = true; }
+        deg = ((deg + 540) % 360) - 180; if (deg > 90.5 || deg < -90.5) { deg = ((deg + 360) % 360) - 180; flip = true; } }
+      const tg = rot ? el('g', {transform: `rotate(${deg.toFixed(1)})`}, g) : g;
+      const sw = (a, b) => flip ? b : a, side = v < 0;
+      const at = vert() ? {x: sw(side ? -d : d, side ? d : -d), y: f * 0.36, 'text-anchor': sw(side ? 'end' : 'start', side ? 'start' : 'end')}
+        : S.opt.rot !== 'flat' ? {x: sw(side ? d : -d, side ? -d : d), y: f * 0.36, 'text-anchor': sw(side ? 'start' : 'end', side ? 'end' : 'start')}
+        : {x: 0, y: sw(side ? -d - 1 : d + f * 0.78, side ? d + f * 0.78 : -d - 1), 'text-anchor': 'middle'};
       // secondary-structure colours are too light for text; the symbol carries them
       // a white copy behind the name keeps it readable where lines pass (a separate element rather than paint-order,
       // which some drawing programs ignore)
@@ -1277,8 +1310,7 @@ function dnaBends() {
 // the turns of the drawing for the bends: angle from the structure (or typed), turned towards the side the structure
 // turns to. Which side: the second arm's axis leans towards the top or the bottom strand of the pair before the bend
 function bendPlan() {
-  // the boxed-name views only for now: the graph views' name columns are not yet laid out along a bent helix
-  if (!S.opt.bend || !isLad()) return [];
+  if (!S.opt.bend || !(isDp() || isLad())) return [];
   const edge = vPho() + DP.pr;
   return dnaBends().filter(b => b.ang >= 20).map((b, i) => {
     const o = G.cols[b.c0], t = D.nts[o.t].xc1, bt = D.nts[o.b].xc1;
@@ -2279,7 +2311,7 @@ function panel() {
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
-    ${isLad() && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップの両側の二本鎖の軸の角度（「この図について」の「二本鎖の折れ」）だけ、図の二本鎖を折ります。折れる向きも構造に合わせます', 'Bends the drawn duplex by the angle between the arms on either side of a nick or gap (the duplex bend in "About this figure"), towards the side the structure bends to')}"><label><input type="checkbox" id="oBend"${o.bend ? ' checked' : ''}> ${L('構造に合わせて折る', 'Bend as in the structure')}</label>${o.bend ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
+    ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップの両側の二本鎖の軸の角度（「この図について」の「二本鎖の折れ」）だけ、図の二本鎖を折ります。折れる向きも構造に合わせます', 'Bends the drawn duplex by the angle between the arms on either side of a nick or gap (the duplex bend in "About this figure"), towards the side the structure bends to')}"><label><input type="checkbox" id="oBend"${o.bend ? ' checked' : ''}> ${L('構造に合わせて折る', 'Bend as in the structure')}</label>${o.bend ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>

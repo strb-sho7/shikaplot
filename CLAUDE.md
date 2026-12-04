@@ -76,12 +76,16 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`). Bends: `dnaBends()` (cached in `G.bends`: arms
   split where the strand pair changes, axis = smallest eigenvector of the C1′–C1′ scatter, `BEND_MIN_BP`), `bendAt`; used by the
   info pane, `draftText` and `resultsText`. `fitAxis` is the cylinder fit shared with `helixFrame`.
-- Bent drawing (`S.opt.bend`, `S.opt.bendAng`; boxed-name views only, `isLad()`): `bendPlan()` → `G.bendPlan` (one entry per
+- Bent drawing (`S.opt.bend`, `S.opt.bendAng`; unrolled views, `isDp()` and `isLad()`): `bendPlan()` → `G.bendPlan` (one entry per
   bend ≥ 20°: `up` along the helix, pivot `vp` on the inner edge, `phi`). `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
   about its pivot), `UV` = `unbendUV`; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
   arm (`arm`, `mix`: spacing of upright names on a turned arm), keeps names on their side of the corner's halving line
   (`corner`), places names near the inside of a bend on the page (`clear`: other names and nucleotide points), and
   `unclash` settles them. Legends go under `root.getBBox()`.
+  `unbendUV` gives a point in reach of two arms to the one whose ends it is furthest from; places along the helix are
+  read on the straight helix (`unbent(f)`). Graph views: `autoPlaceDp` limits each name to its arm (`cornerLim`: inside
+  a bend, its side of the halving line; `pack1D` takes `lo`/`hi`), and `drawDp` turns names with their arm (`turnAt`),
+  flipped by 180° where they would read upside down.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
