@@ -155,10 +155,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
   Other contacts: `types.cont.on` (default off) alone decides both their lines and residues with only them (the old `onlyCont`
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
-  `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, Ctrl + wheel on `#wrap`); in full
+  `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, the wheel on `#wrap`: plain wheel zooms too,
+  Shift + wheel and sideways swipes scroll; moving is the right or middle mouse button anywhere on the view, or one finger on the white room); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
   Outside full screen `fit()` puts a margin of half the view round `#map` (kept in step by a ResizeObserver on `#wrap`) and
-  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` (the figure and the
+  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` in capture (the figure and the
   white room, not overlays or scrollbars); `svgText()` drops the margin style.
   Dragging: moves and drops are taken on `window` (a handle drawn anew loses its pointer capture); `#map` has
   `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point
@@ -168,11 +169,17 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`h.rt` + `h.rb` of a helix with `h.loop`) on a circle through the closing pair's sugars, as `G.loopT[n]` {u0, x, y, c, s} (move and turn of
   the whole nucleotide about its column on the axis), applied by `ntUV` before the hand shift; `g.loopU`/`g.loopV` (reach of the loop) feed
   the ↻ handle and the boxes in `segRoutes`.
-  Nucleotides shifted by hand: `S.ntAdj[kind][ch:rs+ic] = [du, dv]` in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
+  Nucleotides moved by hand only in the move mode (`ntEdit`, button `#ntBtn` in `#figTools` beside `#fullBtn`):
+  `S.ntAdj[kind][ch:rs+ic] = [du, dv]` in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
   to every part drawn in `drawNA` and to `dpPoint`, `sugarCorner`, `c5Path`, `o2Point`, `pentaUV(…, n)` (so lines follow); each nucleotide
   `<g>` has `data-drag="__nt:<n>"` (drag: `drag.nt` without `drag.route`; Shift = across only; two quick presses reset; names are not laid out
   again). Cleared by `#bResetAll` and by the options that rebuild the helices.
+  Undo: `UNDO` (past/future/cur JSON snapshots of `S`), `undoCheck` after each pointerup and change, `undoGo` (Ctrl/⌘+Z, Ctrl+Shift+Z / Ctrl+Y;
+  rebuilds G with `buildLadder`), `undoReset` in `start()`.
   Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
+  `placeMissing(cs)` after the automatic placement (both unrolled views and `layoutScore`) puts any name left without a place beside
+  what it touches, so one missing name never stops `draw()` (it did when `autoPlaceDp` left out names whose nucleotides lay beyond every
+  helix's columns; such names now go with the nearest helix, `it.grp`).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
   type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
