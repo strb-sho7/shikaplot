@@ -211,7 +211,7 @@ function ladderSizes() { dpSizes(); Y.bP = vPho() + DP.pr + (S.opt.ntNum === 'ou
 
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', ladV: 2, dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
-  legend: true, legendEn: true, chLegend: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'mol', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true,
+  legend: true, legendEn: true, chLegend: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'mol', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true, loopRound: true,
   types: Object.fromEntries(TORDER.map(t => [t, {on: t !== 'cont', c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
@@ -662,7 +662,8 @@ function segRoutes(P) {
   const segs = G.segs, W = DP.W, E = vPho() + DP.pr, links = segLinks();
   G.legs = new Map(); G.routes = []; G.routeInfo = [];
   const boxes = []; G.segBoxes = boxes;
-  segs.forEach((g, i) => { if (g.link || !P[i]) return; const c = [[g.c0 * W - W / 2, -E], [g.c1 * W + W / 2, -E], [g.c0 * W - W / 2, E], [g.c1 * W + W / 2, E]].map(q => segT(P[i], ...q));
+  segs.forEach((g, i) => { if (g.link || !P[i]) return; const u1 = Math.max(g.c1 * W + W / 2, g.loopU || 0), e = Math.max(E, g.loopV || 0);
+    const c = [[g.c0 * W - W / 2, -E], [u1, -e], [g.c0 * W - W / 2, E], [u1, e]].map(q => segT(P[i], ...q));
     // a linker nucleotide on the line stands out from it by its sugar and base: lines keep off (as far as the gap
     // between stacked helices allows)
     const m = Math.min(vPho() - DP.off + DP.bv + 4, 0.6 * W);
@@ -1324,7 +1325,7 @@ function segHandles(parent) {
     const u0 = (g.c0 + g.c1) / 2 * DP.W;
     // the first helix is always drawn straight (the frame of the others), so it moves but does not turn: turned, it
     // would spring back straight at the drop and the rest would turn instead
-    for (const [m, u, t] of [['m', u0, '✥'], ...(k ? [['r', g.c1 * DP.W + 1.4 * DP.W, '↻']] : [])]) {
+    for (const [m, u, t] of [['m', u0, '✥'], ...(k ? [['r', Math.max(g.c1 * DP.W, (g.loopU || 0) - 0.6 * DP.W) + 1.4 * DP.W, '↻']] : [])]) {
       const q = XY0(...bendArm(u, 0, k));
       const h = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__seg:${k}:${m}`}, parent);
       el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, h);
@@ -1357,6 +1358,22 @@ function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [
 const armAt = u => ((G && G.bendPlan) || []).filter(b => u > b.up).length;
 // XY on a given arm, for shapes that must not be split by a bend running through them
 const XYk = (u, v, k) => (G && G.bendPlan && G.bendPlan.length) ? XY0(...bendArm(u, v, k)) : XY(u, v);
+/* A nucleotide moved by hand (S.ntAdj[kind][key] = [du, dv]) is shifted as a whole in the frame of its own arm: along
+   and across its strand, or for a linker nucleotide along and across the joining line. Every part of it (and every
+   line ending on it) goes through NX/NXk, so the shape stays whole and the backbone and contacts follow */
+const ntAdjOf = () => ((S.ntAdj ||= {})[S.opt.kind] ||= {});
+const ntKey = n => { const t = D.nts[n]; return `${t.ch}:${t.rs}${t.ic || ''}`; };
+function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1]) ? o : null; }
+const ntArm = n => armAt(G.where[n].c * DP.W);
+// a point of nucleotide n: on a round loop turned and moved there (loopPlan), then shifted by hand
+function ntUV(n, u, v) {
+  const t = G.loopT && G.loopT[n], o = ntOff(n);
+  if (t) { const du = u - t.u0; [u, v] = [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; }
+  return o ? [u + o[0], v + o[1]] : [u, v];
+}
+const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n));
+function NX(n, u, v) { return ntMoved(n) ? XYk(...ntUV(n, u, v), ntArm(n)) : XY(u, v); }
+function NXk(n, u, v, k) { return XYk(...ntUV(n, u, v), k); }
 function unbendUV(x, y) {
   const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
   // A point may land in the region of two arms (inside a bend, both arms' rows reach into the corner): it belongs to
@@ -1386,14 +1403,14 @@ const vSug = () => DP.off + DP.bv + DP.lk + DP.sr + 0.5, vOut = () => vSug() - D
 // the C5′ (end = 5) or C3′ (end = 3) corner of a sugar; strands run 5′→3′ towards +u on top, towards −u below
 function sugarCorner(n, end) {
   const w = G.where[n], s = w.row === 0 ? -1 : 1, dir = -s, du = DP.sr * S144 * (end === 5 ? -dir : dir);
-  return XYk(w.c * DP.W + du, s * vOut(), armAt(w.c * DP.W));
+  return NXk(n, w.c * DP.W + du, s * vOut(), armAt(w.c * DP.W));
 }
 // the 5′ end of a sugar for the backbone: C5′ above C4′ when it is drawn, else the C4′ corner itself
 function c5Path(n) {
   const c4 = sugarCorner(n, 5), pt = p => p.map(x => x.toFixed(1)).join(',');
   if (!DP.c5) return `L${pt(c4)}`;
   const w = G.where[n], s = w.row === 0 ? -1 : 1;
-  return `L${pt(XYk(w.c * DP.W + s * DP.sr * S144, s * (vOut() + DP.c5), armAt(w.c * DP.W)))} L${pt(c4)}`;
+  return `L${pt(NXk(n, w.c * DP.W + s * DP.sr * S144, s * (vOut() + DP.c5), armAt(w.c * DP.W)))} L${pt(c4)}`;
 }
 function strandColor(ch) {
   if (S.colors[ch]) return S.colors[ch];
@@ -1407,14 +1424,14 @@ function dpPoint(n, part, g) {
   const w = G.where[n]; if (!w) return null;
   const u = w.c * DP.W, s = w.row === 0 ? -1 : 1;
   // the phosphate of a nucleotide sits between its sugar and the sugar on its 5′ side, further out
-  if (part === 'P') return XY(u + s * DP.W / 2, s * vPho());
+  if (part === 'P') return NX(n, u + s * DP.W / 2, s * vPho());
   // a 3′-terminal phosphate, on the 3′ side
-  if (part === 'P3') return XY(u - s * DP.W / 2, s * vPho());
-  if (part === 'S') return XY(u, s * vSug());
+  if (part === 'P3') return NX(n, u - s * DP.W / 2, s * vPho());
+  if (part === 'S') return NX(n, u, s * vSug());
   if (part === 'O2') return o2Point(n, 1);
-  if (S.opt.grooves && g === 'M') return XY(u - DP.bu - DP.bar / 2, s * DP.off);
-  if (S.opt.grooves && g === 'm') return XY(u + DP.bu + DP.bar / 2, s * DP.off);
-  return XY(u, s * DP.off);
+  if (S.opt.grooves && g === 'M') return NX(n, u - DP.bu - DP.bar / 2, s * DP.off);
+  if (S.opt.grooves && g === 'm') return NX(n, u + DP.bu + DP.bar / 2, s * DP.off);
+  return NX(n, u, s * DP.off);
 }
 // the end of a line at its target: on the circle or pentagon, or on the edge of the base box
 function targetEnd(T, part, g, from) {
@@ -1674,14 +1691,14 @@ function symbol(parent, ss, R0, fill) {
 // the corner, k = 1 the end of the stub
 function o2Point(n, k) {
   const w = G.where[n], s = w.row === 0 ? -1 : 1, dir = -s, a = 72 * Math.PI / 180, r = DP.sr + k * 6;
-  return XYk(w.c * DP.W + dir * r * Math.sin(a), s * vSug() - s * r * Math.cos(a), armAt(w.c * DP.W));
+  return NXk(n, w.c * DP.W + dir * r * Math.sin(a), s * vSug() - s * r * Math.cos(a), armAt(w.c * DP.W));
 }
 // a sugar pentagon with its C1′ corner towards the base (s is the side: −1 above or left of the axis, +1 below or right)
 // All corners go through the arm of the centre: XY decides the arm point by point, so a pentagon on a bend would
 // otherwise be torn between two arms and drawn stretched
-function pentaUV(u, v, r, s) {
-  const pts = [], k0 = armAt(u);
-  for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; pts.push(XYk(u + r * Math.sin(a), v - s * r * Math.cos(a), k0).map(x => x.toFixed(2)).join(',')); }
+function pentaUV(u, v, r, s, n) {
+  const pts = [], k0 = armAt(u), X = n == null ? XYk : (a, b, k) => NXk(n, a, b, k);
+  for (let k = 0; k < 5; k++) { const a = k * 72 * Math.PI / 180; pts.push(X(u + r * Math.sin(a), v - s * r * Math.cos(a), k0).map(x => x.toFixed(2)).join(',')); }
   return pts.join(' ');
 }
 // sizes from the sliders (1 = the default); numbers inside the sugars need a larger pentagon. A nucleotide is never
@@ -1693,6 +1710,34 @@ function dpSizes() {
   DP.bu = 9 * kz('B'); DP.bv = 12 * kz('B'); DP.sr = (S.opt.ntNum === 'sugar' ? 11 : 8) * kz('S'); DP.pr = 4 * kz('P'); DP.pd = 2 + DP.pr;
   DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A'); DP.lk = S.opt.glyLink ? 8 * kz('A') : 0; DP.c5 = S.opt.c5 ? 0.8 * DP.sr : 0;
   DP.W = Math.max((S.opt.kind === 'ladder' ? 40 : S.opt.kind === 'ladderV' ? 34 : 30) * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
+  if (G) G.loopT = loopPlan();
+}
+/* Hairpin loops drawn round (S.opt.loopRound): the loop's nucleotides on a circle through the sugars of the closing
+   pair, beyond the end of the helix, each base towards the centre, as in secondary-structure drawings. The circle is
+   the smallest one that gives every nucleotide a column's width along it and room for the bases inside. Each
+   nucleotide keeps its own drawing, turned and moved as a whole: (u, v) about its column on the axis → x, y + turn */
+function loopPlan() {
+  const out = {}; if (!G.segs || S.opt.loopRound === false || !(isDp() || isLad())) return out;
+  const W = DP.W, rs = vSug(), inB = vSug() - DP.off, need = 2 * DP.bu + 9;
+  for (const g of G.segs) g.loopU = g.loopV = null;
+  for (const g of G.segs) {
+    const h = g.h; if (!h || !h.loop || !g.core) continue;
+    // the top row's loop nucleotides run outwards along the top, the bottom row's come back: in strand order
+    const ord = h.rt.concat(h.rb), m = ord.length, ue = g.core[1] * W; if (!m) continue;
+    const th = R => 2 * Math.PI - 2 * Math.asin(Math.min(1, rs / R));
+    const ok = R => R * th(R) >= (m + 1) * W && (R - inB) * th(R) >= (m + 1) * need;
+    let lo = rs, hi = rs * 2 + (m + 1) * W; if (ok(lo)) hi = lo; else for (let k = 0; k < 40; k++) { const md = (lo + hi) / 2; if (ok(md)) hi = md; else lo = md; }
+    const R = hi, d = Math.sqrt(Math.max(0, R * R - rs * rs)), cu = ue + d;
+    // how far the loop reaches (its phosphates), for the handles and the boxes the joining lines keep off
+    g.loopU = cu + R + vPho() - rs + DP.pr; g.loopV = R + vPho() - rs + DP.pr;
+    const a0 = Math.atan2(-rs, -d), a1 = Math.atan2(rs, -d);      // round the far side (angle 0), top to bottom
+    ord.forEach((n, k) => {
+      const w = G.where[n]; if (!w) return;
+      const a = a0 + (a1 - a0) * (k + 1) / (m + 1), s = w.row === 0 ? -1 : 1, rot = s > 0 ? a - Math.PI / 2 : a + Math.PI / 2;
+      out[n] = {u0: w.c * W, x: cu + (R - rs) * Math.cos(a), y: (R - rs) * Math.sin(a), c: Math.cos(rot), s: Math.sin(rot)};
+    });
+  }
+  return out;
 }
 // the nucleic acid as in a structural formula: base box, sugar pentagon with C1′ towards the base, C3′–P–C5′ backbone,
 // 2′-OH stubs on ribose, groove-edge marks; used by the graph views and the ladder
@@ -1733,20 +1778,22 @@ function drawNA(gDNA, cs) {
     if (!G.where[i] || !G.where[j] || G.partner[i] !== j) return;
     const o = BP[t] || BP.wc, u = G.where[i].c * DP.W, gc = 'GC'.includes(nts[i].b) && 'GC'.includes(nts[j].b);
     const k = t === 'wc' || !t ? (S.opt.bpBars ? (gc ? 3 : 2) : 1) : 1, inner = DP.off - bv;
+    // each end on its own base (either may have been moved by hand)
+    const [a, b] = G.where[i].row === 0 ? [i, j] : [j, i];
     for (let q = 0; q < k; q++) {
       const du = (q - (k - 1) / 2) * 2.6;
-      line(gPair, XY(u + du, -inner), XY(u + du, inner), {stroke: o.c, 'stroke-width': k > 1 ? 1 : 1.4, 'stroke-dasharray': o.dash});
+      line(gPair, NX(a, u + du, -inner), NX(b, u + du, inner), {stroke: o.c, 'stroke-width': k > 1 ? 1 : 1.4, 'stroke-dasharray': o.dash});
     }
   });
   const strandFill = S.opt.ntFill === 'strand';
   nts.forEach((nt, n) => {
     const w = G.where[n]; if (!w) return;
-    const u = w.c * DP.W, s = w.row === 0 ? -1 : 1, g = el('g', {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`}, gNt), sc = strandColor(nt.ch);
+    const u = w.c * DP.W, s = w.row === 0 ? -1 : 1, g = el('g', {id: `nt-${nt.ch}-${nt.rs}${nt.ic}`, 'data-drag': `__nt:${n}`, cursor: 'move'}, gNt), sc = strandColor(nt.ch);
     const part = (key, col, off) => touched.has(n + key) ? col : off;
     // drawn upright about its centre, then turned with its arm when the duplex is bent
     const rectUV = (u0, u1, v0, v1, a) => { const p = XY0(Math.min(u0, u1), Math.min(v0, v1)), q = XY0(Math.max(u0, u1), Math.max(v0, v1));
-      const w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, ka = armAt(u), c = XYk(uc, vc, ka),
-        c1 = XYk(uc + 1, vc, ka), c0 = XY0(uc, vc), c10 = XY0(uc + 1, vc), t = (Math.atan2(c1[1] - c[1], c1[0] - c[0]) - Math.atan2(c10[1] - c0[1], c10[0] - c0[0])) * 180 / Math.PI;
+      const w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]), uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, ka = armAt(u), c = NXk(n, uc, vc, ka),
+        c1 = NXk(n, uc + 1, vc, ka), c0 = XY0(uc, vc), c10 = XY0(uc + 1, vc), t = (Math.atan2(c1[1] - c[1], c1[0] - c[0]) - Math.atan2(c10[1] - c0[1], c10[0] - c0[0])) * 180 / Math.PI;
       return el('rect', {x: (c[0] - w / 2).toFixed(1), y: (c[1] - h / 2).toFixed(1), width: w.toFixed(1), height: h.toFixed(1), transform: Math.abs(t) > 0.05 ? `rotate(${t.toFixed(1)} ${c[0].toFixed(1)} ${c[1].toFixed(1)})` : '', ...a}, g); };
     // contacted nucleotides in their strand's colour (or each touched part in its own colour)
     const boxFill = strandFill ? (hit.has(n) ? tint(sc, 0.45) : tint(sc, 0.88)) : part('B', DPC.B, '#ffffff');
@@ -1758,14 +1805,14 @@ function drawNA(gDNA, cs) {
       const vc = s * DP.off;
       if (touched.has(n + 'BM')) rectUV(u - bu - DP.bar - 0.5, u - bu, vc - bv + 1, vc + bv - 1, {fill: DPC.M});
       if (touched.has(n + 'Bm')) for (let q = -1; q <= 1; q++) {
-        const c0 = XYk(u + bu + DP.bar / 2 + 0.3, vc + q * (bv - 3.5), armAt(u));
+        const c0 = NXk(n, u + bu + DP.bar / 2 + 0.3, vc + q * (bv - 3.5), armAt(u));
         el('circle', {cx: c0[0].toFixed(1), cy: c0[1].toFixed(1), r: 1.9, fill: DPC.m}, g);
       }
     }
     const sugarOff = isRNA(nt) ? '#d6e6f7' : '#ffffff';
     const sugarFill = strandFill ? (hit.has(n) ? tint(sc, 0.65) : sugarOff) : touched.has(n + 'O2') ? DPC.S : part('S', DPC.S, sugarOff);
-    if (DP.lk) { const a = XY(u, s * (DP.off + bv)), z = XY(u, s * (DP.off + bv + DP.lk + 0.5)); el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: '#4b5563', 'stroke-width': 1.4}, g); }
-    el('polygon', {points: pentaUV(u, s * vSug(), DP.sr, s), fill: sugarFill, stroke: '#4b5563', 'stroke-width': 1}, g);
+    if (DP.lk) { const a = NX(n, u, s * (DP.off + bv)), z = NX(n, u, s * (DP.off + bv + DP.lk + 0.5)); el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: '#4b5563', 'stroke-width': 1.4}, g); }
+    el('polygon', {points: pentaUV(u, s * vSug(), DP.sr, s, n), fill: sugarFill, stroke: '#4b5563', 'stroke-width': 1}, g);
     // ribose: the 2′-OH as a stub, so RNA reads as RNA even in black and white
     if (isRNA(nt)) { const a = o2Point(n, 0), z = o2Point(n, 1); el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: z[0].toFixed(1), y2: z[1].toFixed(1), stroke: touched.has(n + 'O2') ? '#D55E00' : '#4b5563', 'stroke-width': touched.has(n + 'O2') ? 2.2 : 1.4, 'stroke-linecap': 'round'}, g); }
     if (S.opt.ntNum === 'sugar') {
@@ -1776,13 +1823,13 @@ function drawNA(gDNA, cs) {
       const p = dpPoint(n, pk);
       el('circle', {cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: DP.pr, fill: part(pk, strandFill ? sc : DPC.P, '#ffffff'), stroke: '#4b5563', 'stroke-width': 1}, g);
     }
-    const c = XY(u, s * DP.off), inBox = S.opt.ntNum === 'in', lab = (S.opt.letters ? (nt.b !== 'N' ? nt.b : nt.rn) : '') + (inBox ? ntNumber(n) : '');
+    const c = NX(n, u, s * DP.off), inBox = S.opt.ntNum === 'in', lab = (S.opt.letters ? (nt.b !== 'N' ? nt.b : nt.rn) : '') + (inBox ? ntNumber(n) : '');
     if (lab) el('text', {x: c[0].toFixed(1), y: (c[1] + (inBox ? 3 : 3.6)).toFixed(1), 'font-size': inBox ? 8.5 : 10, 'font-weight': 'bold', 'text-anchor': 'middle', fill: '#111827'}, g, lab);
     if (S.opt.ntNum === 'out') {
-      const q = XY(u, s * (vPho() + DP.pr + 7));
+      const q = NX(n, u, s * (vPho() + DP.pr + 7));
       el('text', {x: q[0].toFixed(1), y: (q[1] + 3).toFixed(1), 'font-size': 8, 'text-anchor': 'middle', fill: '#6b7280'}, g, ntNumber(n));
     }
-    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}`);
+    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}\n` + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back)'));
   });
   // 5′/3′ and the strand names, beyond the ends of each strand
   const occ = new Set(G.where.filter(Boolean).map(w => `${w.row}:${w.c}`));
@@ -1822,7 +1869,7 @@ function drawNA(gDNA, cs) {
         const w = G.where[n], sg = w.row === 0 ? -1 : 1, dir = (end === 5) === (w.row === 0) ? -1 : 1, u = w.c * DP.W;
         // next to another nucleotide of its row (a nick, a hairpin's tail): beyond the phosphates instead
         const shut = [1, 2].some(d => occ.has(`${w.row}:${w.c + dir * d}`)), out = vPho() + DP.pr;
-        const p = shut ? XY(u, sg * out) : XY(u, sg * vSug()), q = shut ? XY(u, sg * (out + 10)) : XY(u + dir * DP.W, sg * vSug()), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, dx = (q[0] - p[0]) / l, dy = (q[1] - p[1]) / l;
+        const p = shut ? NX(n, u, sg * out) : NX(n, u, sg * vSug()), q = shut ? NX(n, u, sg * (out + 10)) : NX(n, u + dir * DP.W, sg * vSug()), l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, dx = (q[0] - p[0]) / l, dy = (q[1] - p[1]) / l;
         const t = end === 5 ? `5′ ${name}` : '3′', tw = measure(t, 12, true), r = (shut ? 4 : DP.sr + 5) + Math.abs(dx) * tw / 2 + Math.abs(dy) * 7;
         endLab(p[0] + dx * r, p[1] + dy * r + 4, end, [[0, 0, t, 'middle']], fs);
       }
@@ -3168,6 +3215,15 @@ $('#map').addEventListener('pointerdown', e => {
     drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: {o: r.rep.o, q: r.rep.q.slice()}, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
+  if (k.startsWith('__nt:')) {
+    // a nucleotide shifted by hand: two quick presses put it back
+    const n = +k.slice(5), key = ntKey(n), now = performance.now(), adj = ntAdjOf();
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; delete adj[key]; saveLayout(); draw(); e.preventDefault(); return; }
+    bendReset.i = k; bendReset.t = now;
+    const a = ntArm(n);
+    drag = {nt: n, arm: a, k, g, here: armLocal(...pageUV([p.x, p.y]), a), o0: (adj[key] || [0, 0]).slice(), keys: [], start: [0, 0]};
+    g.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   if (k.startsWith('__seg:')) {
     const [, si, m] = k.split(':'), i = +si, now = performance.now();
     // the first helix is where the others are placed from: two quick presses on it put every helix back
@@ -3223,6 +3279,15 @@ window.addEventListener('pointermove', e => {
       for (const [q, o] of Object.entries(drag.keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
       draw(true);
     });
+    return;
+  }
+  if (drag.nt != null && drag.route == null) {
+    // in the frame of the nucleotide's arm; with Shift only across its strand (or across the joining line)
+    const p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), drag.arm), o0 = drag.o0;
+    const du = e.shiftKey ? 0 : now[0] - drag.here[0], dv = now[1] - drag.here[1];
+    ntAdjOf()[ntKey(drag.nt)] = [Math.round((o0[0] + du) * 10) / 10, Math.round((o0[1] + dv) * 10) / 10];
+    drag.moved = true;
+    if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } });
     return;
   }
   if (drag.seg != null) {
@@ -3304,6 +3369,8 @@ const endDrag = e => {
   const v = drag.vis, unvis = v && (v.t ? q => [q[0] - v.t[0], q[1] - v.t[1]] : q => { const a = -v.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = q[0] - v.c[0], y = q[1] - v.c[1]; return [v.c[0] + c * x - s * y, v.c[1] + s * x + c * y]; });
   const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
+  // a nucleotide nudged by hand: the names stay where they are (the header's 自動調整 lays them out again)
+  if (drag.nt != null && drag.route == null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
   if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
@@ -3363,6 +3430,7 @@ function panel() {
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
+    ${G.segs && G.segs.some(g => g.h && g.h.loop) ? `<div class="r" title="${L('ヘアピンのループ（同じ鎖で折り返す部分）の塩基を、ステムの最後の塩基対からつながる円の上に並べ、塩基を円の内側へ向けます。外すと、ループの塩基を 2 本鎖の続きのように上下の列に並べます', 'Puts the nucleotides of each hairpin loop on a circle joined to the last base pair of the stem, bases towards its centre; off, they continue the two rows of the ladder')}"><label><input type="checkbox" id="oLoopRound"${o.loopRound !== false ? ' checked' : ''}> ${L('ヘアピンのループを丸く描く', 'Hairpin loops drawn round')}</label></div>` : ''}
     ${segTidy() ? `<div class="r" title="${L(`らせんの間の 1 本鎖が ${SS_BAND} 塩基以上のとき、つなぎの線の上に 1 塩基ずつ並べる代わりに、片側だけのはしご（帯）にして、らせんと同じように置き、✥・↻ で動かせるようにします。crRNA のように長い 1 本鎖に残基がたくさん触れるとき、線が引き延ばされません`, `A single strand of ${SS_BAND} or more nucleotides between two helices becomes a one-sided ladder (a band) placed like a helix, with ✥ and ↻ handles, instead of nucleotides one by one on the joining line; long strands touched by many residues (a crRNA) then do not stretch the lines`)}"><label><input type="checkbox" id="oSsBand"${o.ssBand !== false ? ' checked' : ''}> ${L(`長い 1 本鎖（${SS_BAND} 塩基以上）を帯にする`, `Long single strands (${SS_BAND}+ nt) as bands`)}</label></div>` : ''}
     <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
@@ -3400,7 +3468,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールでも拡大・縮小できます。白い背景をドラッグすると図が動きます', 'You can also zoom with two fingers (pinch) or Ctrl + wheel on the figure; drag the white background to move it')}"></div>
     <div class="small">${L('図の上で 2 本指（ピンチ）か Ctrl + ホイールで拡大・縮小、白い背景のドラッグで移動。', 'On the figure: pinch or Ctrl + wheel to zoom, drag the white background to move.')}</div>
-    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
+    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、塩基も 1 つずつドラッグでずらせます（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元の位置。バルジを外へ出すときなどに）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views each nucleotide can be dragged aside too (Shift: across the strand only; two quick clicks put it back), e.g. to show a bulge. Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
@@ -3564,12 +3632,13 @@ $('#side').addEventListener('change', e => {
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
-    case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
     case 'oLinkOut': o.linkOut = t.value === 'off' ? false : t.value; delete (S.segPick || {})[o.kind]; relayout(); return redraw();
     case 'oSegOpt': o.segOpt = t.checked; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
     case 'oSegSide': o.segSide = t.value; delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
-    case 'oSsBand': o.ssBand = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; buildLadder(); panel(); return redraw();
-    case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oLoopRound': o.loopRound = t.checked; relayout(); return redraw();
+    case 'oSsBand': o.ssBand = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
     case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
     case 'oNum': o.num = t.value; panel(); return redraw();
@@ -4414,7 +4483,7 @@ async function openFile(f) {
 }
 $('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手で動かした残基を残して並べ直しました', 'Re-arranged (residues you moved stay)')); };
 // everything back to the automatic layout, residues moved by hand included
-$('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return; S.pos = {}; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('すべて自動の配置に戻しました', 'Layout reset')); });
+$('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return; S.pos = {}; delete (S.ntAdj || {})[S.opt.kind]; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('すべて自動の配置に戻しました', 'Layout reset')); });
 $('#side').addEventListener('click', e => { if (e.target.id === 'bSegReset' && D) { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); return redraw(); } });
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
