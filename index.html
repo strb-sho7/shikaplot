@@ -896,6 +896,7 @@ function drawNA(gDNA, cs) {
     el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}`);
   });
   // 5′/3′ and the strand names, beyond the ends of each strand
+  const occ = new Set(G.where.filter(Boolean).map(w => `${w.row}:${w.c}`));
   for (const [ch, list] of G.byCh) {
     const ws = list.filter(n => G.where[n]); if (!ws.length) continue;
     const a = ws[0], z = ws[ws.length - 1], top = G.where[a].row === 0, s = top ? -1 : 1;
@@ -903,9 +904,30 @@ function drawNA(gDNA, cs) {
     const p5 = XY(top ? lo : hi, s * vSug()), p3 = XY(top ? hi : lo, s * vSug());
     const anchor = end => vert() ? 'middle' : end ? 'end' : 'start';
     const name = chainName(ch), col = readable(strandColor(ch));     // pale palettes would vanish on white
-    el('text', {x: p5[0], y: p5[1] + 4, 'font-size': 12, 'font-weight': 'bold', 'text-anchor': anchor(top), fill: col}, gDNA, vert() ? `5′` : top ? `${name} 5′` : `5′ ${name}`);
-    el('text', {x: p3[0], y: p3[1] + 4, 'font-size': 12, 'font-weight': 'bold', 'text-anchor': anchor(!top), fill: col}, gDNA, '3′');
-    if (vert()) el('text', {x: p5[0], y: p5[1] + (top ? -12 : 20), 'font-size': 12, 'font-weight': 'bold', 'text-anchor': 'middle', fill: col}, gDNA, name);
+    // an end that meets another strand of the same row (a nick, or a gap of a nucleotide or two) has no room beside
+    // it, so its label goes outside, beyond the phosphates, over the end nucleotide
+    const inner = n => { const w = G.where[n], out = (n === a) === top ? -1 : 1; return [1, 2].some(d => occ.has(`${w.row}:${w.c + out * d}`)); };
+    const edge = n => {
+      const w = G.where[n], q = XY(w.c * DP.W, s * (vPho() + DP.pr + (S.opt.ntNum === 'out' ? 19 : 8)));
+      return vert() ? {x: q[0], y: q[1] + 3.5, 'text-anchor': top ? 'end' : 'start'} : {x: q[0], y: q[1] + (top ? 0 : 8), 'text-anchor': 'middle'};
+    };
+    const fs = {'font-size': 12, 'font-weight': 'bold', fill: col}, fsIn = {'font-size': 10, 'font-weight': 'bold', fill: col};
+    // a white copy behind keeps these small labels readable where lines pass (as for residue names)
+    // they can be dragged (residue names may be laid out over them); the place is kept like a legend's
+    const nick = (at, t, k) => {
+      const key = `__end:${ch}:${k}`; if (!S.pos[key]) S.pos[key] = [at.x, at.y];
+      const g = el('g', {transform: `translate(${S.pos[key][0].toFixed(1)},${S.pos[key][1].toFixed(1)})`, 'data-drag': key, class: 'nick'}, gDNA), a0 = {x: 0, y: 0, 'text-anchor': at['text-anchor']};
+      el('text', {...a0, ...fsIn, fill: '#fff', stroke: '#fff', 'stroke-width': 3, 'stroke-linejoin': 'round', class: 'halo'}, g, t);
+      el('text', {...a0, ...fsIn}, g, t);
+      el('title', {}, g, L('鎖の端（ニック・ギャップ）。ドラッグで移動', 'Strand end (nick or gap); drag to move'));
+    };
+    if (inner(a)) nick(edge(a), `5′ ${name}`, 5);
+    else {
+      el('text', {x: p5[0], y: p5[1] + 4, ...fs, 'text-anchor': anchor(top)}, gDNA, vert() ? `5′` : top ? `${name} 5′` : `5′ ${name}`);
+      if (vert()) el('text', {x: p5[0], y: p5[1] + (top ? -12 : 20), ...fs, 'text-anchor': 'middle'}, gDNA, name);
+    }
+    if (inner(z)) nick(edge(z), '3′', 3);
+    else el('text', {x: p3[0], y: p3[1] + 4, ...fs, 'text-anchor': anchor(!top)}, gDNA, '3′');
   }
 }
 function drawDp() {
