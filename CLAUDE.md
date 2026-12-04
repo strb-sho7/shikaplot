@@ -68,8 +68,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 
 - State: `D` (data), `S` (layout and options, saved per structure name in localStorage
   `shikamol_dnamap_layout:<name>`), `G` (derived ladder). `S.opt.kind` is the layout: `dpV`, `dpH` (graph),
-  `axis` (down the axis), `ladder`. In the UI `dpV`/`dpH` are 展開図 (unrolled view) and `ladder` is offered as a residue
-  layout of the horizontal one (`#oPlace` value `ladder`, `setKind`); the internal names stay for saved layouts. Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  `axis` (down the axis), `ladder`, `ladderV`. In the UI these are 展開図（縦）1 `dpV`, （縦）2 `ladderV`, （横）1 `dpH`, （横）2 `ladder`
+  (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
