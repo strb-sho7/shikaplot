@@ -110,7 +110,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`tidyPlace(st, force)`, ways in `G.tidyCh`, local costs in `G.tidyCost`, only those within `SEG_SLACK`·W of the cheapest),
   a stack at a time, scored by `layoutScore` (names placed on a copy of `S.pos`; overlaps and crossings, `segX`, `segBox`, `boxX`;
   parts in `G.scoreParts`); kept in `S.segPick[kind]` with a hash of what it depends on, `relayout()` when it is chosen anew.
-  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones. Strand ends in `drawNA` have their own branch. `ntNumber` uses residue numbers.
+  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones. Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
+  {o, q (legs: the first along `o` u|v, then alternating, q[i] = each leg's coordinate across), t (fractions of the way for the
+  linker nucleotides)}; `routeRep` (line → legs), `routeLegs` (legs → points, short steps to the ends), `routeClean`;
+  `G.routeInfo` feeds the handles (`__leg:<x>y>:<i>`, `__lnt:<x>y>:<k>`, drawn in `segHandles`, dragged like `__seg`).
+  Cleared with the helix layout options, `#bSegReset`, or when `layoutPick` turns the helices another way. Strand ends in `drawNA` have their own branch. `ntNumber` uses residue numbers.
 - Ladder view: `drawLadder`, `autoPlace`, `ntPoint` (= `dpPoint`). Its nucleotides are the horizontal graph view's: `dpSizes` and
   `drawNA` are shared; layouts saved before this (no `S.opt.ladV`) lose their ladder positions.
 - Graph view: `drawDp`, `dpPoint`, `sugarCorner`, `o2Point`, `autoPlaceDp` (columns with `pack1D`), `dpLegend`,
