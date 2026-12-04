@@ -557,7 +557,9 @@ function linkEnds(l) {
   const inn = n => { const w = G.where[n], s = w.row === 0 ? -1 : 1, d = w.row === 0 ? 1 : -1, u = w.c * W - d * W / 2; return [[u, s * vPho()], [u - d * W / 2, s * vPho()]]; };
   return {A: out(l.x), B: inn(l.y)};
 }
-function tidyPlace(st) {
+// force: a Map from a stack (its root) to the way it is set (flip × 2 + other side), for layoutPick; the ways taken
+// are left in G.tidyCh and the stacks in the order placed in G.tidyOrder
+function tidyPlace(st, force) {
   const segs = G.segs, W = DP.W, E = vPho() + DP.pr, links = segLinks(), n = segs.length;
   const main = segs.map(g => !g.link), len = segs.map(g => (g.c1 - g.c0 + 1) * W), um = segs.map(g => (g.c0 + g.c1) / 2 * W);
   // room for the names beside each helix: the residues placed by it, half on each side
@@ -602,6 +604,7 @@ function tidyPlace(st) {
   // the other stacks, those joined to what is placed first
   const left = new Set(segs.map((_, i) => i).filter(i => main[i] && !P[i]).map(find));
   const comps = new Map(); segs.forEach((_, i) => { if (main[i] && left.has(find(i))) { const r = find(i); if (!comps.has(r)) comps.set(r, []); comps.get(r).push(i); } });
+  G.tidyCh = new Map(); G.tidyOrder = []; G.tidyCost = new Map();
   while (comps.size) {
     let best = null;
     for (const [r, list] of comps) { const k = links.filter(l => (list.includes(l.a) && P[l.b]) || (list.includes(l.b) && P[l.a])).length; if (!best || k > best.k) best = {r, list, k}; }
@@ -614,8 +617,9 @@ function tidyPlace(st) {
     const row = js.reduce((s, l) => { const own = best.list.includes(l.a), o = own ? l.b : l.a, e = linkEnds(l), q = own ? e.B[0] : e.A[0], ax = segT(P[o], q[0], 0), p = segT(P[o], q[0], q[1]); return s + Math.sign(p[1] - ax[1]); }, 0);
     // (S.opt.segSide: 'struct', the default, keeps the structure's side; 'strand' takes the strand's)
     const bySt = (S.opt.segSide || 'struct') === 'strand' && row, pref = bySt ? Math.sign(row) : sy < 0 ? -1 : 1;
-    let pick = null;
+    let pick = null; const fo = force && force.get(best.r), costs = [];
     for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
+      const way = flip * 2 + (sd === pref ? 0 : 1);
       // own end points relative to the stack, and the placed partner's on the page
       const pairs = js.map(l => { const own = best.list.includes(l.a), i = own ? l.a : l.b, e = linkEnds(l), mine = own ? e.A[0] : e.B[0], theirs = own ? e.B[0] : e.A[0], o = own ? l.b : l.a;
         const p = at.get(i), f = p.f ^ flip, sg = f ? -1 : 1, rx = (flip ? -p.x : p.x) + sg * (mine[0] - um[i]);
@@ -626,8 +630,10 @@ function tidyPlace(st) {
       const L = lanes[sd]; let lane = L.find(z => z.half >= hb && z.iv.every(([a, b]) => hi + W < a || lo - W > b)), v;
       if (lane) v = lane.v; else { const z = L[L.length - 1]; v = z.v + sd * (z.half + hb + 1.5 * W); }
       const cost = pairs.reduce((s, q) => s + Math.abs(q.q[0] - (sh + q.rx)) + Math.abs(q.q[1] - (v + q.rv)), 0) + (sd !== pref ? (bySt ? 20 : 3) * W : 0) + (lane ? 0 : W);
-      if (!pick || cost < pick.cost) pick = {cost, flip, sd, sh, v, lane, lo, hi};
+      costs[way] = cost;
+      if (fo != null ? way === fo : !pick || cost < pick.cost) pick = {cost, flip, sd, sh, v, lane, lo, hi, way};
     }
+    G.tidyCh.set(best.r, pick.way); G.tidyCost.set(best.r, costs); G.tidyOrder.push(best.r);
     put(at, pick.sh, pick.flip, pick.v);
     if (pick.lane) pick.lane.iv.push([pick.lo, pick.hi]); else lanes[pick.sd].push({v: pick.v, half: hb, iv: [[pick.lo, pick.hi]]});
   }
@@ -639,7 +645,7 @@ function tidyPlace(st) {
 // the linker nucleotides are put along it (their place, P[i] of a linker segment) and drawNA follows it (G.legs)
 function segRoutes(P) {
   const segs = G.segs, W = DP.W, E = vPho() + DP.pr, links = segLinks();
-  G.legs = new Map();
+  G.legs = new Map(); G.routes = [];
   const boxes = [];
   segs.forEach((g, i) => { if (g.link || !P[i]) return; const c = [[g.c0 * W - W / 2, -E], [g.c1 * W + W / 2, -E], [g.c0 * W - W / 2, E], [g.c1 * W + W / 2, E]].map(q => segT(P[i], ...q));
     // a linker nucleotide on the line stands out from it by its sugar and base: lines keep off (as far as the gap
@@ -669,7 +675,7 @@ function segRoutes(P) {
       let cost = 0, len = 0;
       for (let k = 1; k < pts.length; k++) {
         const p = pts[k - 1], q = pts[k], d = Math.hypot(q[0] - p[0], q[1] - p[1]); len += d;
-        cost += hits(p, q) * 10000;
+        cost += hits(p, q) * 10000 + G.routes.reduce((t, r) => t + r.slice(1).filter((a, j) => segX(p, q, r[j], a)).length, 0) * 200;
         // going back into the helix it leaves, or coming at the next one from inside it
         if (k === 1 && (q[0] - p[0]) * dA[0] + (q[1] - p[1]) * dA[1] < -0.5) cost += 3000;
         if (k === pts.length - 1 && (q[0] - p[0]) * dB[0] + (q[1] - p[1]) * dB[1] < -0.5) cost += 3000;
@@ -677,7 +683,7 @@ function segRoutes(P) {
       cost += len + (pts.length - 2) * 12 + Math.max(0, need - len) * 30;
       if (!best || cost < best.cost) best = {cost, pts};
     }
-    const line = [A, ...best.pts, B];
+    const line = [A, ...best.pts, B]; G.routes.push(line);
     // arc length along the line
     const arc = [0]; for (let k = 1; k < line.length; k++) arc.push(arc[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
     const at = t => { let k = 1; while (k < line.length - 1 && arc[k] < t) k++; const p = line[k - 1], q = line[k], d = arc[k] - arc[k - 1] || 1, f = (t - arc[k - 1]) / d;
@@ -703,14 +709,112 @@ function segRoutes(P) {
 }
 function segPlace() {
   const adj = segAdjOf(), base = segBase(), tidy = segTidy();
-  G.legs = null;
-  const P = (tidy ? tidyPlace(base) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0)}; });
-  if (tidy) segRoutes(P);
-  return P;
+  G.legs = null; G.routes = null;
+  const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0)}; });
+    if (tidy) segRoutes(P);
+    return P; };
+  if (!tidy || S.opt.segOpt === false) return lay();
+  return lay(layoutPick(lay));
+}
+/* Laid out tidily, each stack of helices set beside the others can be turned round and put on either side. The
+   choice that leaves the figure clearest is kept (S.segPick, per layout, with what it depends on, so a saved figure
+   comes back as it was): every way is tried, a stack at a time, with the residue names placed as the view places
+   them, and scored by layoutScore. */
+const SEG_SLACK = 4;
+function layoutPick(lay) {
+  const cs = shownContacts(), o = S.opt;
+  const sig = [o.kind, o.segSide, DP.W, vPho(), o.font, o.rot, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
+  let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
+  const store = (S.segPick ||= {}), had = store[o.kind];
+  if (had && had.key === h) return new Map(had.f);
+  lay(); let cur = new Map(G.tidyCh), best = layoutScore(lay(cur));
+  const order = G.tidyOrder.slice();
+  for (let sweep = 0; sweep < 2; sweep++) {
+    let better = false;
+    for (const r of order) for (let w = 0; w < 4; w++) {
+      // only ways about as short as the shortest: the joining strands stay short, the helices stay near where the
+      // structure puts them, and the score decides between those
+      const cc = G.tidyCost.get(r);
+      if (w === cur.get(r) || !(cc[w] <= Math.min(...cc) + SEG_SLACK * DP.W)) continue;
+      const f = new Map(cur); f.set(r, w);
+      const P = lay(f), sc = layoutScore(P);
+      if (sc < best - 1e-6) { best = sc; cur = new Map(G.tidyCh); better = true; }
+    }
+    if (!better) break;
+  }
+  store[o.kind] = {key: h, f: [...cur]};
+  // names placed for an earlier choice would be left behind by helices that moved
+  relayout();
+  return cur;
+}
+// two segments cross (touching at the ends does not count)
+function segX(p, q, a, b) {
+  const d = (o, s, t) => (s[0] - o[0]) * (t[1] - o[1]) - (s[1] - o[1]) * (t[0] - o[0]);
+  const d1 = d(p, q, a), d2 = d(p, q, b), d3 = d(a, b, p), d4 = d(a, b, q);
+  return d1 * d2 < -1e-6 && d3 * d4 < -1e-6;
+}
+// a segment passes through a box [x0, y0, x1, y1] (clipped as Liang and Barsky do)
+function segBox(p, q, [x0, y0, x1, y1]) {
+  let t0 = 0, t1 = 1; const dx = q[0] - p[0], dy = q[1] - p[1];
+  for (const [pp, qq] of [[-dx, p[0] - x0], [dx, x1 - p[0]], [-dy, p[1] - y0], [dy, y1 - p[1]]]) {
+    if (Math.abs(pp) < 1e-9) { if (qq < 0) return false; continue; }
+    const t = qq / pp; if (pp < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    if (t0 > t1) return false;
+  }
+  return t1 - t0 > 1e-3;
+}
+const boxX = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+/* How cluttered a tidy layout is: names on helices, on the lines joining them or on each other's helix group;
+   interaction lines over helices they do not reach and over the joining lines; joining lines crossing; and, a
+   little, the size of the figure, so that among clear layouts the compact one wins. The names are placed for it on
+   a copy of S.pos, keeping those moved by hand. Works in the unrolled (u, v) after bending, where helices are
+   upright boxes */
+function layoutScore(P) {
+  const P0 = G.bendPlan, pos0 = S.pos, keep = new Set(movedOf()), W = DP.W, E = vPho() + DP.pr;
+  G.bendPlan = segPlanOf(P);
+  S.pos = Object.fromEntries(Object.entries(pos0).filter(([k]) => keep.has(k) || k.startsWith('a:')));
+  try {
+    const cs = shownContacts(), csP = withBridges(cs, bridges(cs));
+    if (isDp()) autoPlaceDp(csP, true); else autoPlace(csP, true);
+    // on the page: (u, v) after bending, swapped in the vertical views
+    const pg = q => XY0(q[0], q[1]), R = resByKey();
+    const helix = G.segs.map((g, i) => { if (!P[i]) return null; const c = [[g.c0 * W - W / 2, -E], [g.c1 * W + W / 2, E]].map(q => pg(segT(P[i], ...q)));
+      return [Math.min(c[0][0], c[1][0]), Math.min(c[0][1], c[1][1]), Math.max(c[0][0], c[1][0]), Math.max(c[0][1], c[1][1])]; });
+    const by = new Map(); csP.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
+    const names = [];
+    for (const [k, list] of by) {
+      const r = R.get(k), p = S.pos[k]; if (!r || !p) continue;
+      let o; if (isDp()) o = nameBox(r, p); else { const z = labelSize(r); o = [-z[0] / 2, -z[1] / 2, z[0] / 2, z[1] / 2]; }
+      names.push({c: p, box: [p[0] + o[0], p[1] + o[1], p[0] + o[2], p[1] + o[3]], list});
+    }
+    const legs = (G.routes || []).flatMap(r => r.slice(1).map((q, j) => [pg(r[j]), pg(q)]));
+    let sc = 0; const part = {}, add = (k, v) => { part[k] = (part[k] || 0) + v; sc += v; };
+    for (const n of names) {
+      add('nameHelix', helix.filter(h => h && boxX(n.box, h)).length * 40);
+      add('nameLeg', legs.filter(([p, q]) => segBox(p, q, n.box)).length * 30);
+    }
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) if (boxX(names[i].box, names[j].box)) add('nameName', 40);
+    // one line per residue and nucleotide
+    const lines = [];
+    for (const n of names) for (const t of new Set(n.list.map(c => c.n))) { const c = n.list.find(x => x.n === t); lines.push({p: n.c, q: dpPoint(c.n, c.part, c.g), i: G.segOf.get(c.n)}); }
+    for (const l of lines) {
+      add('lineHelix', helix.filter((h, i) => h && i !== l.i && segBox(l.p, l.q, h)).length * 15);
+      add('lineLeg', legs.filter(([p, q]) => segX(l.p, l.q, p, q)).length * 4);
+      add('lineLen', Math.max(0, Math.hypot(l.q[0] - l.p[0], l.q[1] - l.p[1]) - 3 * W) / W * 2);
+    }
+    for (let i = 0; i < legs.length; i++) for (let j = i + 1; j < legs.length; j++) if (segX(...legs[i], ...legs[j])) add('legLeg', 20);
+    // the size: of everything drawn, and of the joining lines
+    const all = [...helix.filter(Boolean), ...names.map(n => n.box)];
+    const x0 = Math.min(...all.map(a => a[0])), y0 = Math.min(...all.map(a => a[1])), x1 = Math.max(...all.map(a => a[2])), y1 = Math.max(...all.map(a => a[3]));
+    add('size', ((x1 - x0) + (y1 - y0)) / W * 0.5); add('legLen', legs.reduce((t, [p, q]) => t + Math.hypot(q[0] - p[0], q[1] - p[1]), 0) / W * 2);
+    G.scoreParts = part;
+    return sc;
+  } finally { S.pos = pos0; G.bendPlan = P0; }
 }
 // the bend entries that put segment k where segPlace says: entry k−1 maps arm k's frame into arm k−1's
-function segPlan() {
-  const P = segPlace(), seg = G.segs;
+const segPlan = () => segPlanOf(segPlace());
+function segPlanOf(P) {
+  const seg = G.segs;
   // T_k(u, v) = R(th)·(u − u0, v) + (x, y), as [cos, sin, tx, ty]; the first is the identity
   const T = P.map(s => { const c = Math.cos(s.th), sn = Math.sin(s.th); return [c, sn, s.x - c * s.u0, s.y - sn * s.u0]; });
   const inv = ([c, sn, tx, ty]) => [c, -sn, -(c * tx + sn * ty), sn * tx - c * ty];
@@ -928,9 +1032,11 @@ function autoPlace(cs, keep) {
 // In a bent drawing the rows made along the straight helix are turned with their arm: names of the inner side
 // run into the other arm and stacks collide at the corner. Settle them on the page: each name is pulled to the
 // place given above and pushed off the other names and the nucleotides (only names laid out now move)
-function unclash(news, all) {
+// boxOf(r, p): the name's box as [x0, y0, x1, y1] about its place p (default: centred, labelSize)
+function unclash(news, all, boxOf) {
   const R = resByKey(), mv = new Set(news), pad = 5, m = 8;
-  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => ({k, ideal: S.pos[k].slice(), p: S.pos[k].slice(), sz: labelSize(R.get(k)), fixed: !mv.has(k)}));
+  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => { const r = R.get(k), p = S.pos[k], b = boxOf ? boxOf(r, p) : null, sz = b ? [b[2] - b[0], b[3] - b[1]] : labelSize(r);
+    return {k, ideal: p.slice(), p: p.slice(), sz, o: b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0], fixed: !mv.has(k)}; });
   if (!items.some(a => !a.fixed)) return;
   const pts = [];
   D.nts.forEach((nt, i) => { if (!G.where[i]) return; for (const part of ['P', 'S', 'B']) { if (part === 'P' && !nt.hasP) continue; const q = ntPoint(i, part); if (q) pts.push(q); } });
@@ -938,16 +1044,18 @@ function unclash(news, all) {
     for (const a of items) if (!a.fixed) { a.p[0] += (a.ideal[0] - a.p[0]) * 0.02; a.p[1] += (a.ideal[1] - a.p[1]) * 0.02; }
     for (let x = 0; x < items.length; x++) for (let y = x + 1; y < items.length; y++) {
       const a = items[x], b = items[y]; if (a.fixed && b.fixed) continue;
-      const ox = (a.sz[0] + b.sz[0]) / 2 + pad - Math.abs(a.p[0] - b.p[0]), oy = (a.sz[1] + b.sz[1]) / 2 + pad - Math.abs(a.p[1] - b.p[1]);
+      const dx = a.p[0] + a.o[0] - b.p[0] - b.o[0], dy = a.p[1] + a.o[1] - b.p[1] - b.o[1];
+      const ox = (a.sz[0] + b.sz[0]) / 2 + pad - Math.abs(dx), oy = (a.sz[1] + b.sz[1]) / 2 + pad - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
       const wa = a.fixed ? 0 : b.fixed ? 1 : 0.5, wb = 1 - wa;
-      if (ox < oy) { const s = Math.sign(a.p[0] - b.p[0]) || 1; a.p[0] += s * ox * wa; b.p[0] -= s * ox * wb; }
-      else { const s = Math.sign(a.p[1] - b.p[1]) || 1; a.p[1] += s * oy * wa; b.p[1] -= s * oy * wb; }
+      if (ox < oy) { const s = Math.sign(dx) || 1; a.p[0] += s * ox * wa; b.p[0] -= s * ox * wb; }
+      else { const s = Math.sign(dy) || 1; a.p[1] += s * oy * wa; b.p[1] -= s * oy * wb; }
     }
     for (const a of items) if (!a.fixed) for (const q of pts) {
-      const ox = a.sz[0] / 2 + m - Math.abs(a.p[0] - q[0]), oy = a.sz[1] / 2 + m - Math.abs(a.p[1] - q[1]);
+      const dx = a.p[0] + a.o[0] - q[0], dy = a.p[1] + a.o[1] - q[1];
+      const ox = a.sz[0] / 2 + m - Math.abs(dx), oy = a.sz[1] / 2 + m - Math.abs(dy);
       if (ox <= 0 || oy <= 0) continue;
-      if (ox < oy) a.p[0] += (Math.sign(a.p[0] - q[0]) || 1) * ox; else a.p[1] += (Math.sign(a.p[1] - q[1]) || 1) * oy;
+      if (ox < oy) a.p[0] += (Math.sign(dx) || 1) * ox; else a.p[1] += (Math.sign(dy) || 1) * oy;
     }
   }
   items.forEach(a => { if (!a.fixed) S.pos[a.k] = a.p; });
@@ -1323,6 +1431,20 @@ function cornerLim(side, u, dist, half) {
   }
   return {lo, hi};
 }
+// the page box of a residue's symbol and name in the graph views, about its place p, as drawDp draws them: the name
+// runs from the symbol away from the strand it stands by (turned round with an arm turned round; on a linker's arm
+// it is not turned). Slanted names get the slot they take along the helix
+function nameBox(r, p) {
+  const e = dpExt(r), [u, v] = UV(p), sg = v < 0 ? -1 : 1, R0 = useSym() ? symR() : 0, h = e.along / 2;
+  const lk = G.segs && (G.segs[armAt(u)] || {}).link, q = XY(u, v + sg), out = lk ? (vert() ? [sg, 0] : [0, sg]) : [Math.sign(Math.round((q[0] - p[0]) * 100)), Math.sign(Math.round((q[1] - p[1]) * 100))];
+  if (vert()) { const sx = out[0] || sg; return sx > 0 ? [-R0, -h, e.across - R0, h] : [R0 - e.across, -h, R0, h]; }
+  const sy = out[1] || sg;
+  if (S.opt.rot === 'diag') { const c = e.across / 2; return [-sy * c - h, sy * c - c, -sy * c + h, sy * c + c]; }
+  return sy > 0 ? [-h, -R0, h, e.across - R0] : [-h, R0 - e.across, h, R0];
+}
+// tidy helices: the names of neighbouring linker nucleotides and helices are packed apart, so they are moved off
+// each other and off the nucleotides afterwards
+function dpUnclash(items, by) { if (G.segs && segTidy()) unclash(items.map(it => it.k), [...by.keys()], nameBox); }
 function autoPlaceDp(cs, keep) {
   const R = resByKey(), by = new Map();
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
@@ -1357,6 +1479,7 @@ function autoPlaceDp(cs, keep) {
         lane.forEach(it => { S.pos[it.k] = XY(it.at, side === 0 ? -v : v); });
       }
     }
+    dpUnclash(items, by);
     return;
   }
   // scattered: residues with more (and typed) contacts get the places nearest the DNA
@@ -1385,6 +1508,7 @@ function autoPlaceDp(cs, keep) {
     const v = v0 + n * step + inset;
     S.pos[it.k] = XY(u, it.side === 0 ? -v : v);
   }
+  dpUnclash(items, by);
 }
 function symbol(parent, ss, R0, fill) {
   const st = {fill, stroke: '#222', 'stroke-width': 0.9};
@@ -2942,7 +3066,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
     ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの並べ方', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
-    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>` : ''}
+    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
+    <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
     <div class="small">${L('2 本目からのらせんは ✥ で動かし、↻ で回せます（図の書き出しには入りません）。', 'Helices after the first move with ✥ and turn with ↻ (not in exported files).')}</div>` : `
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
@@ -3026,6 +3151,7 @@ $('#side').addEventListener('change', e => {
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
     case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oSegOpt': o.segOpt = t.checked; relayout(); return redraw();
     case 'oSegSide': o.segSide = t.value; delete (S.segAdj || {})[o.kind]; relayout(); return redraw();
     case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; buildLadder(); panel(); return redraw();
     case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
