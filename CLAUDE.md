@@ -99,7 +99,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
   Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
   struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column
-  segment with `link: true`). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
+  segment with `link: true`; a run of ≥ `SS_BAND` (6) nt between two helices is instead one `kind: 'ss'` segment with `band: true`,
+  placed, stacked and handled like a helix, unless `S.opt.ssBand === false` (`#oSsBand`, rebuilds G; draft text names the bands)). Tidy: `segLinks` (joins x → run → y between segments, `G.segOf`), `linkEnds`, `tidyPlace`
   (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the structure's side or, with `S.opt.segSide` strand, the side the strand leaves from, flip and shift by cost;
   room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
   `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then
@@ -156,6 +157,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
   `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, Ctrl + wheel on `#wrap`); in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
+  Outside full screen `fit()` puts a margin of half the view round `#map` (kept in step by a ResizeObserver on `#wrap`) and
+  centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` (the figure and the
+  white room, not overlays or scrollbars); `svgText()` drops the margin style.
   Dragging: moves and drops are taken on `window` (a handle drawn anew loses its pointer capture); `#map` has
   `overflow: visible` so what leaves the frame during a drag stays visible; `endDrag` refits through `holdAt` (the point
   under the pointer stays put: scroll, or `figView` in full screen). Arm and helix drags keep names with `keepArms()`
