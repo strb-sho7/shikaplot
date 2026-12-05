@@ -81,7 +81,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); switching the name style between text and boxes (`restyle`) carries the figure over: each name's centre is read on its arm's straight helix (`keepArms`, `armLocal`), scaled by the column width, put back with `bendArm` by `carryApply` (called in `drawDp`/`drawLadder` before names are laid out; then `unclash`), and the hand edits, `movedK` and the `layoutPick` choice (`carry.pick`) replace the other layout's; legends are laid out anew unless moved by hand; labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`). Changing what boxed names say (`oSseTag`, `oTag`, `oFmt`) goes through `keepNames`: names keep their centres and `carryApply` (`carry.same`) only runs `unclash`; text names and other views lay out again (sseTag) or redraw as before.
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
-  partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
+  partners' positions, a strand with missing nucleotides piece by piece (`pcs`: a transcription bubble's non-template strand around the RNA). In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
   draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`). Bends: `dnaBends()` (cached in `G.bends`: arms
   split where the strand pair changes, axis = smallest eigenvector of the C1′–C1′ scatter, `BEND_MIN_BP`), `bendAt`; used by the
   info pane, `draftText` and `resultsText`. `fitAxis` is the cylinder fit shared with `helixFrame`.
@@ -106,7 +106,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Junction detection in `buildLadder`: `NA_DLOOP` = true for a D-loop, 'ring' for strands paired round in a ring (four-way junction); either makes the split default to by helix (`oMulti` is offered only when `G.nHel` > 1).
 - Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
-  across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix;
+  across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix (a run stops where residue numbers jump, as the backbone is not drawn across missing nucleotides);
   segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
   Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
   struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column

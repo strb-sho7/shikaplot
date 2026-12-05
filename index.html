@@ -337,11 +337,16 @@ function buildLadder() {
   // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
   // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
   // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
-  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
-  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
+  // a strand with nucleotides missing from the model is ordered piece by piece: in a transcription bubble the
+  // non-template strand pairs upstream and downstream of the RNA, and its disordered middle lets the RNA sit between
+  const pcs = new Map();
+  for (const c of chs) { let k = 0; byCh.get(c).forEach((i, q, L) => { if (q && nts[i].rs - nts[L[q - 1]].rs !== 1) k++; const key = k ? c + '\u0001' + k : c; if (!pcs.has(key)) pcs.set(key, []); pcs.get(key).push(i); }); }
+  const pcRow = key => row[key.split('\u0001')[0]];
+  const rows = [[...pcs.keys()].filter(c => pcRow(c) === 0), [...pcs.keys()].filter(c => pcRow(c) === 1)];
+  const lists = () => [rows[0].flatMap(c => pcs.get(c)), rows[1].flatMap(c => pcs.get(c)).reverse()];
   const order = side => {
     const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
-    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
+    const key = c => { const ps = pcs.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
     const ks = new Map(rows[side].map(c => [c, key(c)]));
     // chains with no partner keep their place at the end
     rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
@@ -430,8 +435,11 @@ function buildHelices(byCh, dups) {
     let k = 0;
     while (k < L.length) {
       if (hel[L[k]] >= 0) { k++; continue; }
-      let e = k; while (e + 1 < L.length && hel[L[e + 1]] < 0) e++;
-      const run = L.slice(k, e + 1), p = k > 0 ? L[k - 1] : -1, q = e + 1 < L.length ? L[e + 1] : -1;
+      // a run stops where nucleotides are missing from the model (a disordered stretch, as of the non-template strand in
+      // a transcription bubble): the backbone is not drawn across the gap, so the run belongs only to the side it joins
+      const on = (x, y) => nts[y].rs - nts[x].rs === 1;
+      let e = k; while (e + 1 < L.length && hel[L[e + 1]] < 0 && on(L[e], L[e + 1])) e++;
+      const run = L.slice(k, e + 1), p = k > 0 && on(L[k - 1], L[k]) ? L[k - 1] : -1, q = e + 1 < L.length && on(L[e], L[e + 1]) ? L[e + 1] : -1;
       const hp = p >= 0 ? helices[hel[p]] : null, hq = q >= 0 ? helices[hel[q]] : null;
       // after the top strand's 3′ end (on to the right), or the bottom strand's 3′ end (on to the left)
       const outOf = (h, n) => !h ? null : n === lastT(h) && !h.rt.length ? 'rt' : n === lastB(h) && !h.lb.length ? 'lb' : null;
