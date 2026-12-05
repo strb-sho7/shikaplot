@@ -223,6 +223,13 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   When RCSB is blocked, the Biopython source package on PyPI (`pip download --no-binary :all: biopython`) has test
   structures in `Tests/PDB`: 1GBT (trypsin with the ligand GBS), 4CUP (ligand ZYB), 1LCD (protein–DNA). Without RCSB
   the CCD is not fetched, so ligand bonds are all single.
+- Both scripts sit in a `{ … }` block, so a test cannot call their functions by name. Add an eval hook to the test copy
+  (here just before the final `boot();`, in ShikaMol before the script's last `}`) and call `__ev('…')` from
+  `page.evaluate`:
+  ```js
+  window.__ev = s => eval(s);
+  ```
+- To open data without ShikaMol, store a payload as localStorage `shikamol_dnamap:<id>` and open `?d=<id>`.
 - Check that the script parses:
   ```bash
   node -e "const s=require('fs').readFileSync('index.html','utf8');[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach(x=>new Function(x[1]))"
