@@ -147,7 +147,7 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div class="small" id="srcMsg"></div>
     <div class="small" data-t="解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。|The analysis (interaction criteria, secondary structure, bond orders) is ShikaMol's own, run hidden inside this page; the first load takes a few seconds.">解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。</div>
   </div><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <div id="figTools"><button id="ntBtn" hidden data-t="塩基を動かす|Move nucleotides" data-tt="オンの間だけ、塩基をドラッグでずらせます（誤って動かさないように、ふだんはオフ）。Ctrl+Z で元に戻せます|While on, nucleotides can be dragged aside (off by default, so they are not moved by mistake). Ctrl+Z undoes">塩基を動かす</button>
+  <div id="figTools"><button id="ntBtn" hidden data-t="塩基を動かす|Move nucleotides" data-tt="オンの間だけ、塩基をドラッグでずらしたり、押して出る ↻ で回したり（対のない塩基だけ、左右 45° まで）できます（誤って動かさないように、ふだんはオフ）。Ctrl+Z で元に戻せます|While on, nucleotides can be dragged aside, and unpaired ones turned (up to 45° either way) with the ↻ that appears when one is pressed (off by default, so they are not moved by mistake). Ctrl+Z undoes">塩基を動かす</button>
   <button id="midBtn" data-t="◎ 中央へ|◎ Centre" data-tt="図を表示欄の真ん中に戻します（拡大率はそのまま。C キー）|Brings the figure back to the middle of the view (the zoom stays; C key)">◎ 中央へ</button>
   <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button></div>
   <div id="ibar" data-tt="ドラッグで欄の高さを変更（ダブルクリックで元の高さ）|Drag to change the height (double-click for the default)"></div>
@@ -983,12 +983,14 @@ function tagW(r, f, bold) {
   const o = S.opt, tag = o.chainTag !== 'none' ? chainName(r.ch) : '', e = o.sseTag ? sseName(r) : '';
   return (tag ? measure(o.chainTag === 'sup' ? tag : ` (${tag})`, o.chainTag === 'sup' ? f * 0.72 : f, bold) + 1 : 0) + (e ? measure(e, f * 0.8, false) + f * 0.25 : 0);
 }
+// names drawn on a tinted box: 'box' with an outline in the chain colour, 'fill' without
+const boxed = () => S.opt.style === 'box' || S.opt.style === 'fill';
 function labelSize(r) {
   const f = S.opt.font;
   let w = measure(resText(r), f, false) + tagW(r, f, false);
   // in the two-column view every name of a column has the width of the widest, so the column edges are straight
-  if (G && G.ppW && r.side != null) w = Math.max(w, G.ppW[r.side ? 1 : 0] - (S.opt.style === 'box' ? 10 : 4));
-  return [w + (S.opt.style === 'box' ? 10 : 4), f + (S.opt.style === 'box' ? 7 : 3)];
+  if (G && G.ppW && r.side != null) w = Math.max(w, G.ppW[r.side ? 1 : 0] - (boxed() ? 10 : 4));
+  return [w + (boxed() ? 10 : 4), f + (boxed() ? 7 : 3)];
 }
 /* first layout: each residue next to what it touches, on the side of the strand it touches most, stacked to avoid overlaps */
 // boxed names stacked outwards from the strands, in rows (horizontal) or columns (on end). Works in (u, v): u along
@@ -1009,7 +1011,9 @@ function autoPlace(cs, keep) {
   // metal ion with its number, would otherwise space every arm out)
   const wArm = [];
   const stepOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? w + 10 : S.opt.font + 12, V ? S.opt.font + 12 : w + 10); };
-  const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? 26 + w / 2 : 34, V ? 34 : 26 + w / 2); };
+  // the first row stands NAME_GAP clear of the phosphates (it was 26: names close to the strands read as theirs)
+  const h0 = (S.opt.font + 7) / 2;
+  const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? NAME_GAP + w / 2 : NAME_GAP + h0, V ? NAME_GAP + h0 : NAME_GAP + w / 2); };
   const items = [];
   for (let [k, list] of by) {
     if (keep && S.pos[k]) continue;
@@ -1084,6 +1088,37 @@ function autoPlace(cs, keep) {
   }
   outsideNames(items.map(it => it.k), by);
   if (P.length) unclash(items.map(it => it.k), [...by.keys()]);
+  spreadNames(items.map(it => it.k), [...by.keys()]);
+}
+const NAME_GAP = 14;
+/* Names packed edge to edge are hard to tell apart: where there is room, a name laid out now steps a little away from
+   its closest neighbour (at most SPREAD_MAX from its place), staying clear of the nucleotides and of every other name */
+const SPREAD_WANT = 9, SPREAD_MAX = 12;
+function spreadNames(news, all) {
+  const R = resByKey(), mv = new Set(news);
+  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => ({k, p: S.pos[k].slice(), p0: S.pos[k].slice(), sz: labelSize(R.get(k)), fixed: !mv.has(k)}));
+  if (!items.some(a => !a.fixed)) return;
+  const dna = [];
+  D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
+    q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
+  // the gap between two upright boxes (negative when they overlap)
+  const sep = (p, z, q, w) => Math.max(Math.abs(p[0] - q[0]) - (z[0] + w[0]) / 2, Math.abs(p[1] - q[1]) - (z[1] + w[1]) / 2);
+  const near = (a, p) => { let m = Infinity; for (const b of items) if (b !== a && Math.abs(b.p[0] - p[0]) < 200 && Math.abs(b.p[1] - p[1]) < 200) m = Math.min(m, sep(p, a.sz, b.p, b.sz)); return m; };
+  const dnaOk = (a, p) => dna.every(q => Math.abs(q[0] - p[0]) >= a.sz[0] / 2 + 8 || Math.abs(q[1] - p[1]) >= a.sz[1] / 2 + 8);
+  const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
+  for (let it = 0; it < 4; it++) for (const a of items) {
+    if (a.fixed) continue;
+    const m0 = near(a, a.p); if (m0 >= SPREAD_WANT) continue;
+    let best = null, bs = Math.min(m0, SPREAD_WANT) + 1;
+    for (const [dx, dy] of dirs) for (let t = 3; t <= 9; t += 3) {
+      const p = [a.p[0] + dx * t, a.p[1] + dy * t];
+      if (Math.hypot(p[0] - a.p0[0], p[1] - a.p0[1]) > SPREAD_MAX) continue;
+      const m = Math.min(near(a, p), SPREAD_WANT) - 0.05 * Math.hypot(p[0] - a.p0[0], p[1] - a.p0[1]);
+      if (m > bs && (dnaOk(a, p) || !dnaOk(a, a.p))) { bs = m; best = p; }
+    }
+    if (best) a.p = best;
+  }
+  items.forEach(a => { if (!a.fixed) S.pos[a.k] = a.p; });
 }
 // In a bent drawing the rows made along the straight helix are turned with their arm: names of the inner side
 // run into the other arm and stacks collide at the corner. Settle them on the page: each name is pulled to the
@@ -1193,8 +1228,8 @@ function drawLadder() {
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
-    if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
-    const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : readable(col), 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
+    if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: S.opt.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
+    const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
     tags(t, r, S.opt.font);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   }
@@ -1380,9 +1415,11 @@ const XYk = (u, v, k) => (G && G.bendPlan && G.bendPlan.length) ? XY0(...bendArm
    line ending on it) goes through NX/NXk, so the shape stays whole and the backbone and contacts follow */
 const ntAdjOf = () => ((S.ntAdj ||= {})[S.opt.kind] ||= {});
 const ntKey = n => { const t = D.nts[n]; return `${t.ch}:${t.rs}${t.ic || ''}`; };
-function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1]) ? o : null; }
-// the move mode for single nucleotides (off by default so they are not moved by mistake)
-let ntEdit = false;
+function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1] || o[2]) ? o : null; }
+// the move mode for single nucleotides (off by default so they are not moved by mistake), and the one last pressed
+let ntEdit = false, ntSel = null;
+// the most an unpaired nucleotide may be turned by hand, in degrees
+const NT_TURN = 45;
 const ntArm = n => armAt(G.where[n].c * DP.W);
 // a point of nucleotide n: on a round loop turned and moved there (loopPlan), then shifted by hand
 function ntUV(n, u, v) {
@@ -1390,6 +1427,9 @@ function ntUV(n, u, v) {
   const lp = (u, v) => { if (!t) return [u, v]; const du = u - t.u0; return [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; };
   [u, v] = lp(u, v);
   if (!o) return [u, v];
+  // turned by hand about its sugar (o[2], radians in the frame of its arm), then shifted
+  if (o[2]) { const w = G.where[n], [pu, pv] = lp(w.c * DP.W, (w.row === 0 ? -1 : 1) * vSug()), c = Math.cos(o[2]), sn = Math.sin(o[2]), du = u - pu, dv = v - pv;
+    [u, v] = [pu + c * du - sn * dv, pv + sn * du + c * dv]; }
   return [u + o[0], v + o[1]];
 }
 const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n));
@@ -1856,8 +1896,19 @@ function drawNA(gDNA, cs) {
       const q = NX(n, u, s * (vPho() + DP.pr + 7));
       el('text', {x: q[0].toFixed(1), y: (q[1] + 3).toFixed(1), 'font-size': 8, 'text-anchor': 'middle', fill: '#6b7280'}, g, ntNumber(n));
     }
-    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}` + (ntEdit ? '\n' + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back)') : ''));
+    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}` + (ntEdit ? '\n' + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）。対になる塩基のない塩基は、押すと出る ↻ で回す', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back); an unpaired one turns with the ↻ that appears when pressed') : ''));
   });
+  // an unpaired nucleotide last pressed in the move mode gets a handle at the end of its base: dragging it turns the
+  // nucleotide about its sugar, at most NT_TURN either way so a base is not flipped out by mistake (Shift: 15° steps);
+  // paired ones keep their direction, which the pair gives. Not part of the figure (class ui)
+  if (ntEdit && ntSel != null && G.where[ntSel] && G.partner[ntSel] < 0) {
+    const w = G.where[ntSel], s = w.row === 0 ? -1 : 1, u = w.c * DP.W, a = NX(ntSel, u, s * (DP.off - DP.bv - 14)), b = NX(ntSel, u, s * vSug());
+    el('line', {x1: a[0].toFixed(1), y1: a[1].toFixed(1), x2: b[0].toFixed(1), y2: b[1].toFixed(1), class: 'ui', stroke: '#2563eb', 'stroke-width': 1, 'stroke-dasharray': '2 2'}, gDNA);
+    const h = el('g', {class: 'ui bendh', transform: `translate(${a[0].toFixed(1)},${a[1].toFixed(1)})`, 'data-drag': `__ntr:${ntSel}`, cursor: 'grab'}, gDNA);
+    el('circle', {r: 8, fill: '#fff', 'fill-opacity': 0.9, stroke: '#2563eb', 'stroke-width': 1.5}, h);
+    el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 10, fill: '#2563eb', 'font-weight': 'bold'}, h, '↻');
+    el('title', {}, h, L(`ドラッグでこの塩基を回す（左右 ${NT_TURN}° まで。Shift で 15° ごと、素早く 2 回押すと向きを元に戻す）`, `Drag to turn this nucleotide (up to ${NT_TURN}° either way; Shift: 15° steps; two quick clicks put its direction back)`));
+  }
   // 5′/3′ and the strand names, beyond the ends of each strand
   const occ = new Set(G.where.filter(Boolean).map(w => `${w.row}:${w.c}`));
   for (const [ch, list] of G.byCh) {
@@ -2592,8 +2643,8 @@ function autoPlaceLig(cs, keep) {
 function resLabel(parent, k) {
   const r = resByKey().get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
   const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, parent);
-  if (S.opt.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
-  const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: S.opt.style === 'box' ? '#111827' : readable(col), 'font-weight': S.opt.style === 'box' ? '' : 'bold'}, g, resText(r));
+  if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: S.opt.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
+  const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
   tags(t, r, S.opt.font);
   el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic} — ${L('ドラッグで移動', 'drag to move')}`);
   return g;
@@ -2988,8 +3039,8 @@ function drawPP() {
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
     const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
-    if (o.style === 'box') el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: col, 'stroke-width': 1.2}, g);
-    const t = el('text', {x: 0, y: o.font * 0.36, 'font-size': o.font, 'text-anchor': 'middle', fill: o.style === 'box' ? '#111827' : readable(col), 'font-weight': o.style === 'box' ? '' : 'bold'}, g, resText(r));
+    if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: o.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
+    const t = el('text', {x: 0, y: o.font * 0.36, 'font-size': o.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
     tags(t, r, o.font);
     el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic}${r.sse ? ' · ' + SSE_GREEK[r.sse[0]] + r.sse.slice(1) : ''}${r.bsa ? ` · ${L('埋没', 'buried')} ${r.bsa} Å²` : ''} — ${L('ドラッグで移動', 'drag to move')}`);
   }
@@ -3251,13 +3302,23 @@ $('#map').addEventListener('pointerdown', e => {
     drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: {o: r.rep.o, q: r.rep.q.slice()}, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
+  if (k.startsWith('__ntr:')) {
+    // the turn handle: two quick presses put the nucleotide's direction back
+    const n = +k.slice(6), key = ntKey(n), now = performance.now(), adj = ntAdjOf();
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (adj[key]) { adj[key][2] = 0; if (!ntOff(n)) delete adj[key]; } saveLayout(); draw(true); e.preventDefault(); return; }
+    bendReset.i = k; bendReset.t = now;
+    const a = ntArm(n), w = G.where[n], o = (adj[key] || [0, 0, 0]).slice(), q = ntUV(n, w.c * DP.W, (w.row === 0 ? -1 : 1) * vSug());
+    drag = {ntr: n, arm: a, k, g, piv: q, here: armLocal(...pageUV([p.x, p.y]), a), o0: o, keys: [], start: [0, 0]};
+    g.setPointerCapture(e.pointerId); e.preventDefault(); return;
+  }
   if (k.startsWith('__nt:')) {
     // a nucleotide shifted by hand: two quick presses put it back
     const n = +k.slice(5), key = ntKey(n), now = performance.now(), adj = ntAdjOf();
+    ntSel = n;
     if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; delete adj[key]; saveLayout(); draw(true); e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
     const a = ntArm(n);
-    drag = {nt: n, arm: a, k, g, here: armLocal(...pageUV([p.x, p.y]), a), o0: (adj[key] || [0, 0]).slice(), keys: [], start: [0, 0]};
+    drag = {nt: n, arm: a, k, g, here: armLocal(...pageUV([p.x, p.y]), a), o0: (adj[key] || [0, 0, 0]).slice(), keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__seg:')) {
@@ -3317,11 +3378,21 @@ window.addEventListener('pointermove', e => {
     });
     return;
   }
+  if (drag.ntr != null) {
+    const p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), drag.arm), c = drag.piv, ang = q => Math.atan2(q[1] - c[1], q[0] - c[0]);
+    let r = (drag.o0[2] || 0) + ang(now) - ang(drag.here);
+    if (e.shiftKey) r = Math.round(r / (Math.PI / 12)) * (Math.PI / 12);
+    r = Math.atan2(Math.sin(r), Math.cos(r)); r = Math.max(-NT_TURN, Math.min(NT_TURN, r * 180 / Math.PI)) * Math.PI / 180;
+    ntAdjOf()[ntKey(drag.ntr)] = [drag.o0[0] || 0, drag.o0[1] || 0, Math.round(r * 1000) / 1000];
+    drag.moved = true;
+    if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } });
+    return;
+  }
   if (drag.nt != null && drag.route == null) {
     // in the frame of the nucleotide's arm; with Shift only across its strand (or across the joining line)
     const p = toSvg(e), now = armLocal(...pageUV([p.x, p.y]), drag.arm), o0 = drag.o0;
     const du = e.shiftKey ? 0 : now[0] - drag.here[0], dv = now[1] - drag.here[1];
-    ntAdjOf()[ntKey(drag.nt)] = [Math.round((o0[0] + du) * 10) / 10, Math.round((o0[1] + dv) * 10) / 10];
+    ntAdjOf()[ntKey(drag.nt)] = [Math.round((o0[0] + du) * 10) / 10, Math.round((o0[1] + dv) * 10) / 10, o0[2] || 0];
     drag.moved = true;
     if (!drag.raf) drag.raf = requestAnimationFrame(() => { if (drag) { drag.raf = 0; draw(true); } });
     return;
@@ -3382,6 +3453,26 @@ window.addEventListener('pointermove', e => {
 const movedOf = () => ((S.movedK ||= {})[S.opt.kind] ||= []);
 // the ligand's atoms keep their places: only residue names are laid out again
 // a bend changes every unrolled layout, so the names of the others are laid out again too (those moved by hand stay)
+/* Hand edits belong to the look they were made in (helix layout, bend, duplex, top strand). Switching one of those
+   options keeps them with the look left and brings back those of the look switched to, so trying another look and
+   coming back loses nothing; a look not seen before starts from the automatic layout. Only "初期状態に戻す" clears them */
+const HAND = ['pos', 'posK', 'movedK', 'bendAdj', 'segAdj', 'routeAdj', 'ntAdj', 'segPick'];
+// options left unset count as their defaults, so a look reached by setting the default again is the same look
+const lookKey = () => { const o = S.opt;
+  return JSON.stringify([o.multi ?? !!(G && G.segs), o.ssBand !== false, o.segDir || 'tidy', o.segSide || 'struct', o.segOpt !== false, +o.dup || 0, o.top || '', !!o.bend, o.bendMode || 'struct', +o.bendAng || 0]); };
+// change() sets the option; true when the new look had edits kept, which are then in place
+function switchLook(change) {
+  const looks = (S.looks ||= {}), k0 = lookKey();
+  S.posK[S.opt.kind] = S.pos;
+  looks[k0] = JSON.parse(JSON.stringify({...Object.fromEntries(HAND.map(h => [h, S[h]])), plus1: S.opt.plus1}));
+  change();
+  const k1 = lookKey(), got = k1 !== k0 && looks[k1];
+  if (!got) return false;
+  for (const h of HAND) S[h] = got[h] ?? (h === 'pos' ? {} : h === 'posK' || h === 'movedK' ? {} : undefined);
+  S.pos = (S.posK || {})[S.opt.kind] || S.pos || {};
+  if (got.plus1 != null) S.opt.plus1 = got.plus1;
+  return true;
+}
 function relayoutUnrolled() {
   relayout();
   for (const k of ['dpV', 'dpH', 'ladder', 'ladderV']) {
@@ -3406,7 +3497,7 @@ const endDrag = e => {
   const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
   // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
   // a nucleotide nudged by hand: the names stay where they are (the header's 自動調整 lays them out again)
-  if (drag.nt != null && drag.route == null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
+  if ((drag.nt != null && drag.route == null) || drag.ntr != null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
   if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
@@ -3448,6 +3539,11 @@ addEventListener('keydown', e => {
 
 /* ---------- side panel ---------- */
 // each layout keeps its own label positions (S.posK), so switching back finds them where they were
+/* One vertical and one horizontal unrolled layout in the panel; the name style picks the engine behind it: text names
+   use the graph view (dpV / dpH, names in columns or scattered), boxed and tinted ones the ladder view (ladderV / ladder) */
+const kindDir = () => isAx() ? 'axis' : vert() ? 'V' : 'H';
+const nameSty = () => isDp() ? 'text' : S.opt.style === 'fill' ? 'fill' : S.opt.style === 'text' ? 'text' : 'box';
+const unrolledKind = (dir, sty) => sty === 'text' ? (dir === 'V' ? 'dpV' : 'dpH') : (dir === 'V' ? 'ladderV' : 'ladder');
 function setKind(k) { const o = S.opt; if (k === o.kind) return; S.posK[o.kind] = S.pos; o.kind = k; S.pos = S.posK[k] || {}; panel(); redraw(); }
 function panel() {
   const side = $('#side');
@@ -3510,7 +3606,8 @@ function panel() {
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order).')}</div>
 `) : sec(L('図の型', 'Layout'), `
-    <div class="r"><select id="oKind">${[['dpV', L('展開図（縦）1 — 色文字の名前', 'Unrolled, vertical 1 — coloured names')], ['ladderV', L('展開図（縦）2 — 枠で囲んだ名前', 'Unrolled, vertical 2 — boxed names')], ['dpH', L('展開図（横）1 — 色文字の名前', 'Unrolled, horizontal 1 — coloured names')], ['ladder', L('展開図（横）2 — 枠で囲んだ名前', 'Unrolled, horizontal 2 — boxed names')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${o.kind === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="r"><select id="oKind">${[['V', L('展開図（縦）', 'Unrolled, vertical')], ['H', L('展開図（横）', 'Unrolled, horizontal')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${kindDir() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${isDp() || isLad() ? `<div class="r" title="${L('文字だけ：Chain の色の太字。枠あり：薄く塗った枠に黒字。塗りだけ：枠線のない薄い塗りに黒字。文字だけは鎖の横に列でそろえることもでき、枠ありと塗りだけは触れている所の近くに置きます（手で動かした位置は、文字だけと枠の 2 通りで別に覚えます）', 'Text: bold in the chain colour. Box: black on a tinted box with an outline. Tint: the same without the outline. Text names can also stand in columns beside the strands; boxed names go near what they touch (names moved by hand are kept apart for text and for boxes)')}"><span class="l">${L('残基名', 'Names')}</span><select id="oNameSty">${[['text', L('文字だけ', 'Text only')], ['box', L('枠あり', 'Boxed')], ['fill', L('塗りだけ（枠線なし）', 'Tinted, no outline')]].map(([v, n]) => `<option value="${v}"${nameSty() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
     ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（「この図について」の「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、または折れの先を横に平行にずらして描きます。折れる向きは構造に合わせます。角度や位置は図の取っ手（↻・✥）をドラッグして決めます（Shift で 15° ごと）', 'Where the duplex bends at a nick or gap (the duplex bend in "About this figure"), the drawn duplex follows: by the angle in the structure, or with the arm beyond set aside in parallel; towards the side the structure bends to. Set the angle or place by dragging the handles (↻, ✥) on the figure (Shift: 15° steps)')}"><span class="l">${L('二本鎖の折れ', 'Duplex bend')}</span><select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ...(o.bend && o.bendMode === 'right' ? [['right', L('直角に折る', 'bent at a right angle')]] : []), ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${o.bend && (o.bendMode || 'struct') === 'struct' && o.bendAng > 0 ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${naLay}
@@ -3531,10 +3628,10 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
-    <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベルも含めて、すべて自動の配置に戻します', 'Puts everything, residues and labels you moved included, back to the automatic layout')}">${L('すべて自動の配置に戻す', 'Reset the whole layout')}</button></div>
+    <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベル・塩基・らせん・線を、どの図の型・見た目の分もすべて消して、自動の配置に戻します（Ctrl+Z で取り消せます）。ほかの設定を変えても手で動かしたものは消えません', 'Clears everything moved by hand (names, labels, nucleotides, helices, lines) in every layout and look, back to the automatic layout (Ctrl+Z undoes). Changing other options keeps what you moved')}">${L('初期状態に戻す', 'Back to the initial layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上でホイール（トラックパッドは 2 本指の上下）かピンチでも拡大・縮小できます。右ボタンでドラッグすると図が動きます', 'You can also zoom with the wheel (two fingers up and down on a trackpad) or a pinch on the figure; drag the white background to move it')}"></div>
     <div class="small">${L('図の上でホイール（2 本指の上下）かピンチで拡大・縮小、右ボタンのドラッグで移動（タッチ画面は白い背景を 1 本指で。Shift + ホイールでスクロール）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'On the figure: wheel (two fingers up and down) or pinch to zoom, drag with the right button to move (on a touch screen, one finger on the white background; Shift + wheel scrolls). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
-    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらせます（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。上の鎖や描く二本鎖を変えたときと「配置を自動に戻す」では、すべて自動の配置に戻ります。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only; two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; changing the top strand or duplex, or "Auto layout", lays everything out again.')}</div>
+    <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらしたり（Shift で鎖と垂直な向きだけ）、押すと出る ↻ で回したり（対になる塩基のないものだけ、左右 45° まで）できます（素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。らせんの並べ方・折れ・上の鎖・描く二本鎖を切り替えても、手で動かしたものはその見た目ごとに覚えていて、元の見た目に戻すとそのまま戻ります（初めての見た目は自動の配置から）。すべて消すのは「初期状態に戻す」だけです。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only) or, when unpaired, turned up to 45° either way with the ↻ that appears when it is pressed (two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; switching the helix layout, bend, top strand or duplex keeps what was moved with each look and brings it back when you switch back (a look not seen before starts from the automatic layout); only "Back to the initial layout" clears it all.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
@@ -3555,7 +3652,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
       ${isDp() ? `<label title="${L('○ ヘリックス、△ ストランド、□ ループ', 'circle helix, triangle strand, square loop')}"><input type="checkbox" id="oResSym"${o.resSym ? ' checked' : ''}> ${L('記号（○△□）', 'Symbol (○△□)')}</label>` : ''}</div>
     <div class="r"><span class="l">${L('表記', 'Format')}</span><select id="oFmt"><option value="1"${o.fmt === '1' ? ' selected' : ''}>K70</option><option value="3"${o.fmt === '3' ? ' selected' : ''}>Lys70</option></select>
       <select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
-    ${isDp() || isAx() ? '' : `<div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
+    ${isDp() || isAx() || isLad() ? '' : `<div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="fill"${o.style === 'fill' ? ' selected' : ''}>${L('Chain の色の塗り（枠線なし）', 'Tint in chain colour, no outline')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
     </div>`}`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
     <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
@@ -3612,7 +3709,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
    panel's change handler and the saved options are untouched; a button sets it and sends the same change event.
    SEG_SHORT gives short button texts for lists whose entries are long; the full entry becomes the button's title */
 const SEG_SHORT = () => ({
-  oKind: {dpV: L('縦・文字', 'Vert. text'), ladderV: L('縦・枠', 'Vert. box'), dpH: L('横・文字', 'Horiz. text'), ladder: L('横・枠', 'Horiz. box'), axis: L('軸方向', 'Axial')},
+  oKind: {V: L('縦', 'Vertical'), H: L('横', 'Horizontal'), axis: L('軸方向', 'Axial')},
   oPlace: {column: L('列にそろえる', 'Columns'), free: L('近くに散らす', 'Near contacts')},
   oBend: {'': L('折らない', 'Straight'), struct: L('構造の角度', 'As in structure'), right: L('直角', 'Right angle'), step: L('平行にずらす', 'Side by side')},
   oRot: {diag: L('斜め', 'Slanted'), up: L('縦', 'On end'), flat: L('横', 'Flat')},
@@ -3624,7 +3721,8 @@ const SEG_SHORT = () => ({
   oAxLab: {near: L('記号の横', 'Beside'), ring: L('外側の円', 'Outer ring')},
   oResCol: {chain: 'Chain', domain: L('ドメイン', 'Domain'), ss: L('二次構造', 'Sec. structure')},
   oTag: {none: L('なし', 'None'), sup: L('右肩', 'Superscript'), paren: L('括弧', 'Brackets')},
-  oSty: {box: L('枠', 'Box'), text: L('文字', 'Text')},
+  oSty: {box: L('枠', 'Box'), fill: L('塗り', 'Tint'), text: L('文字', 'Text')},
+  oNameSty: {text: L('文字だけ', 'Text'), box: L('枠あり', 'Box'), fill: L('塗りだけ', 'Tint')},
   oNum: {rel: L('中心から', 'From centre'), file: L('ファイルの番号', 'File')},
   oNtFill: {strand: L('鎖の色', 'Strand colour'), part: L('部分ごと', 'Per part')},
   oNtNum: {sugar: L('糖の中', 'Sugar'), out: L('外側', 'Outside'), in: L('箱の中', 'Box'), none: L('なし', 'None')},
@@ -3669,11 +3767,13 @@ $('#side').addEventListener('change', e => {
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
   switch (t.id) {
-    case 'oKind': return setKind(t.value);
+    case 'oKind': return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
+    case 'oNameSty': { o.nameSty = t.value; if (t.value !== 'text') o.style = t.value;
+      const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return setKind(k); panel(); return redraw(); }
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
-    case 'oBend': o.bend = !!t.value; if (t.value) o.bendMode = t.value; S.bendAdj = {}; relayoutUnrolled(); panel(); return redraw();
-    case 'oBendAng': o.bendAng = +t.value || 0; S.bendAdj = {}; relayoutUnrolled(); return redraw();
+    case 'oBend': if (!switchLook(() => { o.bend = !!t.value; if (t.value) o.bendMode = t.value; })) { S.bendAdj = {}; relayoutUnrolled(); } panel(); return redraw();
+    case 'oBendAng': if (!switchLook(() => { o.bendAng = +t.value || 0; })) { S.bendAdj = {}; relayoutUnrolled(); } return redraw();
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
@@ -3698,15 +3798,15 @@ $('#side').addEventListener('change', e => {
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
-    case 'oMulti': o.multi = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oMulti': if (!switchLook(() => { o.multi = t.checked; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oLinkOut': o.linkOut = t.value === 'off' ? false : t.value; delete (S.segPick || {})[o.kind]; relayout(); return redraw();
-    case 'oSegOpt': o.segOpt = t.checked; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
-    case 'oSegSide': o.segSide = t.value; delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); return redraw();
+    case 'oSegOpt': if (!switchLook(() => { o.segOpt = t.checked; })) { delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
+    case 'oSegSide': if (!switchLook(() => { o.segSide = t.value; })) { delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
     case 'oLoopRound': o.loopRound = t.checked; relayout(); return redraw();
-    case 'oSsBand': o.ssBand = t.checked; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
-    case 'oSegDir': o.segDir = t.value; S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; buildLadder(); panel(); return redraw();
-    case 'oDup': o.dup = +t.value; o.top = ''; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
-    case 'oTop': o.top = t.value; o.plus1 = -1; S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; buildLadder(); panel(); return redraw();
+    case 'oSsBand': if (!switchLook(() => { o.ssBand = t.checked; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
+    case 'oSegDir': if (!switchLook(() => { o.segDir = t.value; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
+    case 'oDup': if (!switchLook(() => { o.dup = +t.value; o.top = ''; o.plus1 = -1; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; } buildLadder(); panel(); return redraw();
+    case 'oTop': if (!switchLook(() => { o.top = t.value; o.plus1 = -1; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oNum': o.num = t.value; panel(); return redraw();
     case 'oPlus1': o.plus1 = +t.value; return redraw();
     case 'oMid': o.mid = t.checked; return redraw();
@@ -4262,8 +4362,8 @@ $('#fullBtn').onclick = () => setFigOnly(!figOnly);
 // the figure back in the middle of the view, at the zoom it has (full screen: the view's own shift is undone)
 function centreFig() { if (!D) return; if (isFig()) { figView.dx = figView.dy = 0; fit(); } else { fit.key = null; fit(); } }
 $('#midBtn').onclick = centreFig;
-$('#ntBtn').onclick = () => { ntEdit = !ntEdit; $('#ntBtn').classList.toggle('on', ntEdit); hov = null; if (D) draw(true);
-  msg(ntEdit ? L('塩基をドラッグでずらせます。終わったらもう一度押してください', 'Nucleotides can be dragged aside; press again when done') : L('塩基は動かないようにしました', 'Nucleotides are fixed again')); };
+$('#ntBtn').onclick = () => { ntEdit = !ntEdit; if (!ntEdit) ntSel = null; $('#ntBtn').classList.toggle('on', ntEdit); hov = null; if (D) draw(true);
+  msg(ntEdit ? L('塩基を動かせます（ドラッグでずらす、対のない塩基は押して出る ↻ で回す）。終わったらもう一度押してください', 'Nucleotides can be moved (drag to shift; ↻ turns an unpaired one); press again when done') : L('塩基は動かないようにしました', 'Nucleotides are fixed again')); };
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && figOnly) setFigOnly(false); });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -4555,7 +4655,9 @@ async function openFile(f) {
 }
 $('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手で動かした残基を残して並べ直しました', 'Re-arranged (residues you moved stay)')); };
 // everything back to the automatic layout, residues moved by hand included
-$('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return; S.pos = {}; delete (S.ntAdj || {})[S.opt.kind]; if (G) G.frag = {}; movedOf().length = 0; redraw(); msg(L('すべて自動の配置に戻しました', 'Layout reset')); });
+$('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return;
+  S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; S.segPick = {}; S.looks = {};
+  if (G) G.frag = {}; buildLadder(); panel(); redraw(); msg(L('初期状態に戻しました（Ctrl+Z で取り消せます）', 'Back to the initial layout (Ctrl+Z undoes)')); });
 $('#side').addEventListener('click', e => { if (e.target.id === 'bSegReset' && D) { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); return redraw(); } });
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
