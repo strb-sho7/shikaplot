@@ -129,7 +129,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   names whose main nucleotide is in a linker of ≥ `OUT_MIN` nt in rows on the free side (`G.segBoxes`) of the leg holding most of
   its nucleotides (with 'contact', names whose contacts stand out on the other side go there while it has room before a
   helix beside the line, `sides[].room`); `layoutScore` counts a linker nucleotide by what is drawn of it (`ntBox`).
-  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones; two ends within `STRAIGHT_MAX` columns whose right-angled line would have a leg under 0.8 W are joined straight (`near`: not reshaped by hand, ≤ 1 linker nucleotide, leaving each helix outwards, crossing no other helix box or line; no leg handles, `rep` null). Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
+  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones; two ends within `STRAIGHT_MAX` (10) columns whose right-angled line is fiddly (a leg under 0.8 W, or three corners or more) are joined straight (`near`: not reshaped by hand, ≤ 1 linker nucleotide, crossing no other line, and no point along it inside a helix as drawn, `inHelix` (own helices shrunk a little); no leg handles, `rep` null). Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
   {o, q (legs: the first along `o` u|v, then alternating, q[i] = each leg's coordinate across), t (fractions of the way for the
   linker nucleotides)}; `routeRep` (line → legs), `routeLegs` (legs → points, short steps to the ends), `routeClean`;
   `G.routeInfo` feeds the handles (`__leg:<x>y>:<i>`, `__lnt:<x>y>:<k>`, drawn in `segHandles`, dragged like `__seg`).
