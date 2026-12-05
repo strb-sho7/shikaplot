@@ -106,7 +106,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Junction detection in `buildLadder`: `NA_DLOOP` = true for a D-loop, 'ring' for strands paired round in a ring (four-way junction); either makes the split default to by helix (`oMulti` is offered only when `G.nHel` > 1).
 - Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
-  across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix (a run stops where residue numbers jump, as the backbone is not drawn across missing nucleotides);
+  across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix (a run stops where residue numbers jump; such a join is kept in `segLinks` with `gap: true`, not used for stacking, and `drawNA` draws it dashed (`backbone-gap-<ch>`), on one ladder just outside the phosphates);
   segments sorted longest first, columns made by `ladderCols` and joined with `SEG_GAP` empty columns `{t: -1, b: -1}`).
   Each segment is an arm: `segBase` (structure projection with `mainAxes`, overlap pushed apart, `S.opt.segDir` tidy (default) |
   struct | flat; changing it rebuilds G, since with tidy (`segTidy`) each linker nucleotide between two helices is a one-column

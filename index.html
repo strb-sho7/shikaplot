@@ -581,11 +581,12 @@ function segLinks() {
     while (j < L.length && isLink(L[j])) { run.push(L[j]); j++; }
     if (j >= L.length || !segOf.has(L[j])) continue;
     const y = L[j], chain = [x, ...run, y];
-    // only a strand that really runs on (no missing nucleotides) is joined
-    if (chain.some((n, q) => q && nts[n].rs - nts[chain[q - 1]].rs !== 1)) continue;
+    // across nucleotides missing from the model (residue numbers jump) the strand still runs on: it is joined by a
+    // dashed line (gap), and is not taken as a reason to stack the two helices end to end
+    const gap = chain.some((n, q) => q && nts[n].rs - nts[chain[q - 1]].rs !== 1);
     const a = segOf.get(x), b = segOf.get(y); if (a === b && !run.length) continue;
     const wx = G.where[x], wy = G.where[y];
-    out.push({x, y, run, a, b, sa: wx.row === 0 ? 'R' : 'L', sb: wy.row === 0 ? 'L' : 'R'});
+    out.push({x, y, run, a, b, gap, sa: wx.row === 0 ? 'R' : 'L', sb: wy.row === 0 ? 'L' : 'R'});
   }
   G.segOf = segOf;
   return (G.segLinks = out);
@@ -616,7 +617,7 @@ function tidyPlace(st, force) {
   const half = segs.map((g, i) => E + 24 + Math.ceil(al[i] / 2 / Math.max(len[i], 3 * W)) * ac[i]);
   // stacking: joins across at most one nucleotide, the shortest first, one helix on each end
   const nb = segs.map(() => ({})), uf = segs.map((_, i) => i), find = i => uf[i] === i ? i : (uf[i] = find(uf[i]));
-  links.filter(l => l.a !== l.b && main[l.a] && main[l.b] && l.run.length <= 1)
+  links.filter(l => l.a !== l.b && !l.gap && main[l.a] && main[l.b] && l.run.length <= 1)
     .sort((p, q) => p.run.length - q.run.length || (len[q.a] + len[q.b]) - (len[p.a] + len[p.b]))
     .forEach(l => {
       if (nb[l.a][l.sa] || nb[l.b][l.sb] || find(l.a) === find(l.b)) return;
@@ -2050,10 +2051,20 @@ function drawNA(gDNA, cs) {
   // backbone: C3′ of one sugar – phosphate – C5′ of the next
   const pt = p => p.map(x => x.toFixed(1)).join(',');
   for (const [ch, list] of G.byCh) {
-    let path = '';
+    let path = '', dash = '';
     list.forEach((n, k) => {
       if (!G.where[n]) return;
-      const prev = list[k - 1], linked = prev !== undefined && G.where[prev] && nts[n].rs - nts[prev].rs === 1;
+      const prev = list[k - 1], near = prev !== undefined && G.where[prev], linked = near && nts[n].rs - nts[prev].rs === 1;
+      // nucleotides missing from the model between two of the strand (residue numbers jump): the strand is joined by a
+      // dashed line, drawing nothing that is not in the structure
+      if (near && !linked) {
+        const leg = G.legs && G.bendPlan && G.legs.get(`${prev}>${n}`);
+        // on one ladder, a gap spanning other columns (the RNA of a transcription bubble) runs just outside the
+        // phosphates, so it does not lie on the backbone of the strand drawn there
+        const wp = G.where[prev], wn = G.where[n], sg = wn.row === 0 ? -1 : 1, d = wn.row === 0 ? 1 : -1, vo = sg * (vPho() + DP.W * 0.45);
+        const out = !leg && wp.row === wn.row && Math.abs(wn.c - wp.c) > 1 ? ` L${pt(XY((wp.c + d / 2) * DP.W, vo))} L${pt(XY((wn.c - d / 2) * DP.W, vo))}` : '';
+        dash += ` M${pt(sugarCorner(prev, 3))}${leg ? leg.map(q => ` L${pt(XY0(q[0], q[1]))}`).join('') : out} L${pt(dpPoint(n, 'P'))}`;
+      }
       if (linked) {
         // across a bend that steps aside, the backbone runs out of one arm and into the other at right angles
         const ka = armAt(G.where[prev].c * DP.W), kb = armAt(G.where[n].c * DP.W), b = G.bendPlan && G.bendPlan[Math.min(ka, kb)];
@@ -2073,6 +2084,7 @@ function drawNA(gDNA, cs) {
       if (nts[n].p3 || touched.has(n + 'P3')) path += ` M${pt(sugarCorner(n, 3))} L${pt(dpPoint(n, 'P3'))}`;
     });
     if (path) el('path', {d: path.trim(), fill: 'none', ...bbS, id: `backbone-${ch}`}, gLink);
+    if (dash) el('path', {d: dash.trim(), fill: 'none', ...bbS, 'stroke-dasharray': '4 3', id: `backbone-gap-${ch}`}, gLink);
   }
   // base pairs: Watson–Crick as two (A·T) or three (G·C) short lines, other kinds as one coloured line
   D.pairs.forEach(([i, j, t]) => {
