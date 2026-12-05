@@ -5238,7 +5238,8 @@ $('#bReset').onclick = () => { if (!D) return; relayout(); redraw(); msg(L('手�
 // everything back to the automatic layout, residues moved by hand included
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !D) return;
   S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; S.segPick = {}; S.looks = {};
-  if (G) G.frag = {}; buildLadder(); panel(); redraw(); msg(L('初期状態に戻しました（Ctrl+Z で取り消せます）', 'Back to the initial layout (Ctrl+Z undoes)')); });
+  // ligand and interface figures have no ladder to rebuild (buildLadder reads the nucleotides)
+  if (G) G.frag = {}; if (!isLig() && !isPP()) buildLadder(); panel(); redraw(); msg(L('初期状態に戻しました（Ctrl+Z で取り消せます）', 'Back to the initial layout (Ctrl+Z undoes)')); });
 $('#side').addEventListener('click', e => { if (e.target.id === 'bSegReset' && D) { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); return redraw(); } });
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
