@@ -3931,10 +3931,11 @@ const endDrag = e => {
   // while the first helix was dragged the drawing was shifted on the page: undo that for the point held
   const v = drag.vis, unvis = v && (v.t ? q => [q[0] - v.t[0], q[1] - v.t[1]] : q => { const a = -v.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = q[0] - v.c[0], y = q[1] - v.c[1]; return [v.c[0] + c * x - s * y, v.c[1] + s * x + c * y]; });
   const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
-  // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
+  // the arm has its new place. The names went with their arms during the drag (keepArms) and stay there: laying
+  // them all out again sent names of helices that did not move far out. Only names that now overlap move apart
   // a nucleotide nudged by hand: the names stay where they are (the header's 自動調整 lays them out again)
   if ((drag.nt != null && drag.route == null) || drag.ntr != null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
-  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
+  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) carry = {same: true}; saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); redo(() => draw());
@@ -4014,7 +4015,7 @@ function keepNames(change, again) {
 function carryApply() {
   if (carry.same) {
     const R = resByKey(), hand = new Set(movedOf()), keys = Object.keys(S.pos).filter(k => R.get(k) && !hand.has(k));
-    carry = null; unclash(keys, Object.keys(S.pos), null); return;
+    carry = null; unclash(keys, Object.keys(S.pos), isDp() ? nameBox : null); return;
   }
   const R = resByKey(), keys = [], hand = new Set(movedOf());
   for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {

@@ -91,7 +91,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   lays out the other unrolled layouts again (`relayoutUnrolled`); `draftText` says how the bend is drawn.
   Handles (`bendHandles`, class `ui`, key `__bend:<i>`; left out of exports with `.hl`): dragging turns the arm (`phi`)
   or, side by side, moves it (`tu`/`tv`), kept per layout in `S.bendAdj[kind][i]` (`bendAdjOf`, read by `bendPlan`);
-  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`), at the end `relayout()`; two quick
+  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`); at the end of a bend, helix or line drag names stay where that put them and only overlapping ones move apart (`endDrag` sets `carry = {same: true}`, `carryApply` → `unclash`; laying them all out again sent names of helices that did not move far out); two quick
   presses reset (`bendReset`, `bendResetArm`). Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
   about its pivot), `UV` = `unbendUV`; shapes of one nucleotide (sugar, base box, C5′/C3′ corners) go through `XYk(u, v, armAt(u))`
   so a bend at their column does not tear them between two arms; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
