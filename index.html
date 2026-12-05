@@ -680,6 +680,8 @@ function tidyPlace(st, force) {
 }
 // the line of each join: right-angle legs from the end of one helix to the start of the next, kept off the helices;
 // the linker nucleotides are put along it (their place, P[i] of a linker segment) and drawNA follows it (G.legs)
+// helix ends at most this many columns apart are joined straight (segRoutes)
+const STRAIGHT_MAX = 4;
 function segRoutes(P) {
   const segs = G.segs, W = DP.W, E = vPho() + DP.pr, links = segLinks();
   G.legs = new Map(); G.routes = []; G.routeInfo = [];
@@ -722,8 +724,18 @@ function segRoutes(P) {
       if (!best || cost < best.cost) best = {cost, pts};
     }
     // a join reshaped by hand keeps its legs (routeAdj): only where its ends are comes from the helices
-    const key = `${l.x}>${l.y}`, ra = routeAdjOf()[key] || {}, rp = ra.q ? {o: ra.o, q: ra.q} : routeRep(best.pts), lg = routeLegs(A1, B1, rp);
-    const line = [A, ...(ra.q ? routeClean(lg.pts) : best.pts), B]; G.routes.push(line);
+    const key = `${l.x}>${l.y}`, ra = routeAdjOf()[key] || {};
+    // Two helix ends close together are joined by one straight line where the right-angled line would be a run of
+    // tiny steps (a clean right-angled line stays). Only where nothing is in the way and the line leaves each helix outwards (or sideways);
+    // ends further apart keep the right-angled line round what lies between
+    const dAB = [B[0] - A[0], B[1] - A[1]], L = Math.hypot(...dAB), out = (d, s) => { const n = Math.hypot(...d) || 1; return s * (dAB[0] * d[0] + dAB[1] * d[1]) / n >= -0.2 * L; };
+    const cl = routeClean([A, ...best.pts, B]), fiddly = cl.length > 3 && cl.slice(1).some((q, k) => Math.hypot(q[0] - cl[k][0], q[1] - cl[k][1]) < 0.8 * W);
+    const near = !ra.q && fiddly && l.run.length <= 1 && L <= STRAIGHT_MAX * W && L >= (l.run.length ? 1.6 * W : 0) && out(dA, 1) && out(dB, 1) &&
+      !boxes.some(b => !own.includes(b.i) && segBox(A, B, b)) && !G.routes.some(r => r.slice(1).some((a, j) => segX(A, B, r[j], a)));
+    const rp = near ? null : ra.q ? {o: ra.o, q: ra.q} : routeRep(best.pts), lg = near ? {legs: [], pts: []} : routeLegs(A1, B1, rp);
+    // a straight join keeps two points on it, so the linker nucleotides sit between them as on a right-angled one
+    const f = Math.min(0.25, W * 0.4 / (L || 1)), on = t => [A[0] + dAB[0] * t, A[1] + dAB[1] * t];
+    const line = near ? [A, on(f), on(1 - f), B] : [A, ...(ra.q ? routeClean(lg.pts) : best.pts), B]; G.routes.push(line);
     // arc length along the line
     const arc = [0]; for (let k = 1; k < line.length; k++) arc.push(arc[k - 1] + Math.hypot(line[k][0] - line[k - 1][0], line[k][1] - line[k - 1][1]));
     const at = t => { let k = 1; while (k < line.length - 1 && arc[k] < t) k++; const p = line[k - 1], q = line[k], d = arc[k] - arc[k - 1] || 1, f = (t - arc[k - 1]) / d;
@@ -796,6 +808,8 @@ function layoutPick(lay) {
   const sig = [o.kind, segSideOf(), DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
   let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
   const store = (S.segPick ||= {}), had = store[o.kind];
+  // names carried over from the other name style keep the helices turned as they were there
+  if (carry && carry.pick) { store[o.kind] = {key: h, f: carry.pick}; return new Map(carry.pick); }
   if (had && had.key === h) return new Map(had.f);
   lay(); let cur = new Map(G.tidyCh), best = layoutScore(lay(cur));
   const order = G.tidyOrder.slice();
@@ -1307,7 +1321,7 @@ function placeMissing(cs) {
   }
 }
 function drawLadder() {
-  ladderSizes(); G.bendPlan = bendPlan();
+  ladderSizes(); G.bendPlan = bendPlan(); if (carry) carryApply();
   const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
   autoPlace(csP, true); placeMissing(csP);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
@@ -2159,7 +2173,7 @@ function drawNA(gDNA, cs) {
 }
 function drawDp() {
   DOMS = parseDomains();
-  dpSizes(); G.bendPlan = bendPlan();
+  dpSizes(); G.bendPlan = bendPlan(); if (carry) carryApply();
   const R = resByKey(), cs = shownContacts();
   const br = bridges(cs), csP = withBridges(cs, br);
   autoPlaceDp(csP, true); placeMissing(csP);
@@ -3521,7 +3535,7 @@ $('#map').addEventListener('pointerdown', e => {
     bendReset.i = k; bendReset.t = now;
     const r = (G.routeInfo || []).find(x => x.key === key); if (!r) return;
     const keep = keepArms();
-    drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: {o: r.rep.o, q: r.rep.q.slice()}, keep, keys: [], start: [0, 0]};
+    drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: r.rep ? {o: r.rep.o, q: r.rep.q.slice()} : null, keep, keys: [], start: [0, 0]};
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__ntr:')) {
@@ -3767,6 +3781,39 @@ addEventListener('keydown', e => {
 const kindDir = () => isAx() ? 'axis' : vert() ? 'V' : 'H';
 const nameSty = () => isDp() ? 'text' : S.opt.style === 'fill' ? 'fill' : S.opt.style === 'text' ? 'text' : 'box';
 const unrolledKind = (dir, sty) => sty === 'text' ? (dir === 'V' ? 'dpV' : 'dpH') : (dir === 'V' ? 'ladderV' : 'ladder');
+/* Changing only how names look (text ⇄ boxes) keeps the figure: each name keeps its place, read as the centre of
+   its name by column and distance from the helix (the columns of the two differ in width), and the hand edits and
+   the helix arrangement of the layout left are taken over by the other, replacing what it had */
+let carry = null;
+function restyle(k) {
+  const o = S.opt, k0 = o.kind, R = resByKey(), cen = {}, keep = {}, hand = new Set(movedOf()), arm = keepArms();
+  for (const [key, p] of Object.entries(S.pos)) {
+    const r = R.get(key);
+    // legends are laid out by each style on its own; one moved by hand keeps its place on the page
+    if (!r && !key.startsWith('__end:')) { if (hand.has(key)) keep[key] = p.slice(); continue; }
+    // read on the straight helix of the arm (helix) the name goes with, as a helix drag does: a name far out at the
+    // side could otherwise be read against another helix
+    const b = r ? labBox(r, p) : [0, 0, 0, 0], c = pageUV([p[0] + (b[0] + b[2]) / 2, p[1] + (b[1] + b[3]) / 2]), k = arm[key] ? arm[key].k : 0;
+    cen[key] = {k, uv: k ? armLocal(...c, k) : c};
+  }
+  for (const h of ['bendAdj', 'segAdj', 'routeAdj', 'ntAdj']) { const m = (S[h] ||= {}); if (m[k0] != null) m[k] = JSON.parse(JSON.stringify(m[k0])); else delete m[k]; }
+  (S.movedK ||= {})[k] = (S.movedK[k0] || []).slice();
+  const pk = (S.segPick || {})[k0];
+  carry = {cen, W: DP.W, pick: pk ? pk.f : null};
+  S.posK[k0] = S.pos; o.kind = k; S.pos = S.posK[k] = keep; panel(); redraw();
+}
+// called by drawDp / drawLadder once the helices are placed for the new sizes, before names are laid out
+function carryApply() {
+  const R = resByKey(), keys = [], hand = new Set(movedOf());
+  for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {
+    const c = XY0(...bendArm(u * DP.W / carry.W, v, Math.min(k, (G.bendPlan || []).length))), r = R.get(key); let p = c.slice();
+    if (r) { if (!hand.has(key)) keys.push(key); for (let i = 0; i < 3; i++) { const b = labBox(r, p); p = [c[0] - (b[0] + b[2]) / 2, c[1] - (b[1] + b[3]) / 2]; } }
+    S.pos[key] = p;
+  }
+  carry = null;
+  // boxes are larger than text: only names that now overlap are moved apart
+  unclash(keys, Object.keys(S.pos), isDp() ? nameBox : null);
+}
 function setKind(k) { const o = S.opt; if (k === o.kind) return; S.posK[o.kind] = S.pos; o.kind = k; S.pos = S.posK[k] || {}; panel(); redraw(); }
 function panel() {
   const side = $('#side');
@@ -3993,7 +4040,7 @@ $('#side').addEventListener('change', e => {
   switch (t.id) {
     case 'oKind': return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
     case 'oNameSty': { o.nameSty = t.value; if (t.value !== 'text') o.style = t.value;
-      const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return setKind(k); panel(); return redraw(); }
+      const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return restyle(k); panel(); return redraw(); }
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
     case 'oBend': if (!switchLook(() => { o.bend = !!t.value; if (t.value) o.bendMode = t.value; })) { S.bendAdj = {}; relayoutUnrolled(); } panel(); return redraw();

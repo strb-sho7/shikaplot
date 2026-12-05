@@ -78,7 +78,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   with the arm (boxes: `labAng`, drawn with rotate, clipped by `lineEnds(…, ang)`, kept apart in their own frame by `labGap`/`labClear`;
   `labBox`/`labSize` give page bounds); the split choice `#oMulti` (らせんの分け方: 分けない | らせんごと) is a select one | multi (buttons); before that `untangle` tries places within about a
   nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
-  `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); switching the name style between text and boxes (`restyle`) carries the figure over: each name's centre is read on its arm's straight helix (`keepArms`, `armLocal`), scaled by the column width, put back with `bendArm` by `carryApply` (called in `drawDp`/`drawLadder` before names are laid out; then `unclash`), and the hand edits, `movedK` and the `layoutPick` choice (`carry.pick`) replace the other layout's; legends are laid out anew unless moved by hand; labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
@@ -129,7 +129,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   names whose main nucleotide is in a linker of ≥ `OUT_MIN` nt in rows on the free side (`G.segBoxes`) of the leg holding most of
   its nucleotides (with 'contact', names whose contacts stand out on the other side go there while it has room before a
   helix beside the line, `sides[].room`); `layoutScore` counts a linker nucleotide by what is drawn of it (`ntBox`).
-  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones. Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
+  `segRoutes` keeps the lines in `G.routes` and avoids crossing earlier ones; two ends within `STRAIGHT_MAX` columns whose right-angled line would have a leg under 0.8 W are joined straight (`near`: not reshaped by hand, ≤ 1 linker nucleotide, leaving each helix outwards, crossing no other helix box or line; no leg handles, `rep` null). Lines reshaped by hand: `S.routeAdj[kind]['x>y']`
   {o, q (legs: the first along `o` u|v, then alternating, q[i] = each leg's coordinate across), t (fractions of the way for the
   linker nucleotides)}; `routeRep` (line → legs), `routeLegs` (legs → points, short steps to the ends), `routeClean`;
   `G.routeInfo` feeds the handles (`__leg:<x>y>:<i>`, `__lnt:<x>y>:<k>`, drawn in `segHandles`, dragged like `__seg`).
