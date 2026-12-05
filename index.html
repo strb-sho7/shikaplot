@@ -283,7 +283,7 @@ function ladderCols(top, bot, partner) {
 }
 let NA_DLOOP = false;
 // the side helices go on when they are not stacked: a D-loop's heteroduplex goes on the side its strand leaves the duplex
-const segSideOf = () => S.opt.segSide || (NA_DLOOP ? 'strand' : 'struct');
+const segSideOf = () => S.opt.segSide || (NA_DLOOP === true ? 'strand' : 'struct');
 function buildLadder() {
   const nts = D.nts, partner = new Array(nts.length).fill(-1);
   const all = new Map();
@@ -324,6 +324,9 @@ function buildLadder() {
   // in the middle of a duplex). One ladder would squeeze both partners onto one side, so it is drawn helix by helix too
   // (a nick, where the two partners' stretches follow each other, stays one ladder)
   NA_DLOOP = false;
+  // strands paired round in a ring (a four-way junction: A–B, B–C, C–D, D–A) are a junction of helices as well
+  { const ed = new Set(); D.pairs.forEach(([i, j]) => { const a = nts[i].ch, b = nts[j].ch; if (a !== b && byCh.has(a) && byCh.has(b)) ed.add([a, b].sort().join('\u0000')); });
+    if (chs.length >= 3 && ed.size >= chs.length) NA_DLOOP = 'ring'; }
   for (const c of chs) {
     const at = new Map(); byCh.get(c).forEach((i, k) => { const j = partner[i]; if (j < 0 || nts[j].ch === c) return; const o = nts[j].ch; const r = at.get(o) || [k, k]; at.set(o, [Math.min(r[0], k), Math.max(r[1], k)]); });
     for (const [a, ra] of at) for (const [b, rb] of at) if (a !== b && rb[0] < ra[0] && ra[1] < rb[1]) NA_DLOOP = true;
@@ -652,7 +655,7 @@ function tidyPlace(st, force) {
     // mirror (D-loops only; elsewhere the rows keep reading 5′→3′ the usual way): the stack drawn as its mirror image
     // across its axis, which no turn gives: a D-loop's heteroduplex then has
     // the strand it shares with the duplex next to the duplex and the invading strand outside (strands alternate 5′/3′)
-    for (const mir of NA_DLOOP ? [0, 1] : [0]) for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
+    for (const mir of NA_DLOOP === true ? [0, 1] : [0]) for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
       const way = mir * 4 + flip * 2 + (sd === pref ? 0 : 1);
       // own end points relative to the stack, and the placed partner's on the page
       const pairs = js.map(l => { const own = best.list.includes(l.a), i = own ? l.a : l.b, e = linkEnds(l), mine = own ? e.A[0] : e.B[0], theirs = own ? e.B[0] : e.A[0], o = own ? l.b : l.a;
@@ -1036,7 +1039,9 @@ function autoPlace(cs, keep) {
   const stepOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? w + 10 : S.opt.font + 12, V ? S.opt.font + 12 : w + 10); };
   // the first row stands NAME_GAP clear of the phosphates (it was 26: names close to the strands read as theirs)
   const h0 = (S.opt.font + 7) / 2;
-  const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? NAME_GAP + w / 2 : NAME_GAP + h0, V ? NAME_GAP + h0 : NAME_GAP + w / 2); };
+  // (beyond a base flipped out past the phosphates as well)
+  const g0 = NAME_GAP + (flipAny() ? vPho() - DP.off + DP.bv + 4 : 0);
+  const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? g0 + w / 2 : g0 + h0, V ? g0 + h0 : g0 + w / 2); };
   const items = [];
   for (let [k, list] of by) {
     if (keep && S.pos[k]) continue;
@@ -1521,10 +1526,43 @@ let ntEdit = false, ntSel = null;
 // the most an unpaired nucleotide may be turned by hand, in degrees
 const NT_TURN = 45;
 const ntArm = n => armAt(G.where[n].c * DP.W);
-// a point of nucleotide n: on a round loop turned and moved there (loopPlan), then shifted by hand
+/* Bases flipped out of the helix (by a repair enzyme into its pocket, for example) are found from the structure: an
+   unpaired nucleotide inside a duplex (pairs within five nucleotides on its strand) whose base centre (xb, from
+   ShikaMol) lies FLIP_MIN Å or more from the axis of the pairs around it (the line through the middles of their C1′
+   atoms). Stacked bases lie within about 7 Å (1EBM: 1–7 Å; its 8-oxoG 17 Å). A nucleotide with no base (an abasic site)
+   is judged by its C1′ instead, FLIP_C1 Å or more (paired C1′ atoms lie within about 10 Å; the abasic sites of 1DE8,
+   flipped into APE1, 12–13 Å). Cached per data set: n → distance */
+const FLIP_MIN = 10, FLIP_C1 = 11;
+function flipFound() {
+  if (D.__flip) return D.__flip;
+  const nts = D.nts, N = nts.length, pr = new Array(N).fill(-1), out = new Map();
+  // data from before ShikaMol sent base centres: nothing is judged (C1′ alone is only for a nucleotide with no base)
+  if (!nts.some(x => x.xb)) { Object.defineProperty(D, '__flip', {value: out, enumerable: false, configurable: true}); return out; }
+  // the axis comes from Watson–Crick pairs only: the G·G pairs of a quadruplex are not a duplex, and its loops are not
+  // flipped bases
+  const any = new Array(N).fill(false); D.pairs.forEach(([i, j, t]) => { any[i] = any[j] = true; if ((t || 'wc') === 'wc') { pr[i] = j; pr[j] = i; } });
+  for (let n = 0; n < N; n++) {
+    const x = nts[n], at = x.xb || x.xc1; if (any[n] || !at) continue;
+    const ps = [];
+    for (let k = n - 5; k <= n + 5; k++) { const y = nts[k]; if (k === n || !y || y.ch !== x.ch || pr[k] < 0 || !y.xc1 || !nts[pr[k]].xc1) continue; ps.push(scale3(add3(y.xc1, nts[pr[k]].xc1), 0.5)); }
+    // pairs on both sides of it, so that a frayed end or a single strand is not taken for a flipped base
+    const sides = [-1, 1].every(d => { for (let k = n + d; Math.abs(k - n) <= 5; k += d) { const y = nts[k]; if (!y || y.ch !== x.ch) return false; if (pr[k] >= 0) return true; } return false; });
+    if (ps.length < 4 || !sides) continue;
+    const a = mainAxes(ps), w = sub3(at, a.c), d = Math.hypot(...sub3(w, scale3(a.e1, dot3(w, a.e1))));
+    if (d >= (x.xb ? FLIP_MIN : FLIP_C1)) out.set(n, d);
+  }
+  Object.defineProperty(D, '__flip', {value: out, enumerable: false, configurable: true});
+  return out;
+}
+// drawn flipped (S.opt.flipOut, default on): only nucleotides of a helix, not those of a round loop or a linker
+const flipShown = n => S.opt.flipOut !== false && G && G.where && G.where[n] && !(G.loopT && G.loopT[n]) && flipFound().has(n)
+  && !(G.segs && G.segOf && (G.segs[G.segOf.get(n)] || {}).link);
+// a point of nucleotide n: on a round loop turned and moved there (loopPlan), or for a flipped base mirrored across
+// its phosphate line (the sugar and base hang outside the strand, the base pointing away from the helix), then
+// shifted by hand
 function ntUV(n, u, v) {
-  const t = G.loopT && G.loopT[n], o = ntOff(n);
-  const lp = (u, v) => { if (!t) return [u, v]; const du = u - t.u0; return [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; };
+  const t = G.loopT && G.loopT[n], o = ntOff(n), fl = flipShown(n), fs = fl ? (G.where[n].row === 0 ? -1 : 1) * vPho() : 0;
+  const lp = (u, v) => { if (fl) v = 2 * fs - v; if (!t) return [u, v]; const du = u - t.u0; return [t.x + t.c * du - t.s * v, t.y + t.s * du + t.c * v]; };
   [u, v] = lp(u, v);
   if (!o) return [u, v];
   // turned by hand about its sugar (o[2], radians in the frame of its arm), then shifted
@@ -1532,7 +1570,7 @@ function ntUV(n, u, v) {
     [u, v] = [pu + c * du - sn * dv, pv + sn * du + c * dv]; }
   return [u + o[0], v + o[1]];
 }
-const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n));
+const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n) || flipShown(n));
 function NX(n, u, v) { return ntMoved(n) ? XYk(...ntUV(n, u, v), ntArm(n)) : XY(u, v); }
 function NXk(n, u, v, k) { return XYk(...ntUV(n, u, v), k); }
 function unbendUV(x, y) {
@@ -1704,7 +1742,10 @@ function dpExt(r, eV = vert()) {
   return eV || nRot() === 'up' ? {along: Math.max(sym ? 2 * R0 : 0, tw ? f + 1 : 0), across: (sym ? 2 * R0 + 3 : 0) + tw}
     : {along: Math.max(sym ? 2 * R0 : 0, tw), across: (sym ? 2 * R0 + 2 : 0) + (tw ? f : 0)};
 }
-const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14);
+// (a base flipped out beyond its strand reaches as far beyond the phosphates as it reached inside them: the names
+// make room for it)
+const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14) + (flipAny() ? vPho() - DP.off + DP.bv + 4 : 0);
+const flipAny = () => !!(G && G.where && S.opt.flipOut !== false && [...flipFound().keys()].some(flipShown));
 // non-overlapping places along a line, each as near its ideal place as the others allow
 // runs f on the straight helix: on the outside of a bend a page point may lie in reach of both arms, so places along
 // the helix are read before bending
@@ -2051,7 +2092,7 @@ function drawNA(gDNA, cs) {
       const q = NX(n, u, s * (vPho() + DP.pr + 7));
       el('text', {x: q[0].toFixed(1), y: (q[1] + 3).toFixed(1), 'font-size': 8, 'text-anchor': 'middle', fill: '#6b7280'}, g, ntNumber(n));
     }
-    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}` + (ntEdit ? '\n' + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）。対になる塩基のない塩基は、押すと出る ↻ で回す', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back); an unpaired one turns with the ↻ that appears when pressed') : ''));
+    el('title', {}, g, `${nt.ch}:${nt.rn}${nt.rs}${nt.ic}${G.partner[n] < 0 ? L('（対になる塩基なし）', ' (unpaired)') : ''}${flipFound().has(n) ? L(`\nらせんの外へ反転（${nt.xb ? '塩基の中心' : 'C1′'}が軸から ${flipFound().get(n).toFixed(1)} Å）`, `\nflipped out of the helix (${nt.xb ? 'base centre' : 'C1′'} ${flipFound().get(n).toFixed(1)} Å from the axis)`) : ''}` + (ntEdit ? '\n' + L('ドラッグでこの塩基をずらす（Shift で鎖と垂直な向きだけ、素早く 2 回押すと元に戻す）。対になる塩基のない塩基は、押すと出る ↻ で回す', 'Drag to shift this nucleotide (Shift: across the strand only; two quick clicks put it back); an unpaired one turns with the ↻ that appears when pressed') : ''));
   });
   // an unpaired nucleotide last pressed in the move mode gets a handle at the end of its base: dragging it turns the
   // nucleotide about its sugar, at most NT_TURN either way so a base is not flipped out by mistake (Shift: 15° steps);
@@ -3766,8 +3807,8 @@ function panel() {
   // how the nucleic acid is laid out shapes the whole figure, so it sits in the Figure tab
   const naLay = isLig() || isPP() ? '' : `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><span class="l">${L('らせんの分け方', 'Split')}</span><select id="oMulti"><option value="one"${G.segs ? '' : ' selected'}>${L('分けない', 'None')}</option><option value="multi"${G.segs ? ' selected' : ''}>${L(`らせんごと（${G.nHel} 本）`, `By helix (${G.nHel})`)}</option></select></div>
-    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? (NA_DLOOP && !G.clash ? 'D ループ（二本鎖の途中に別の鎖が対をつくる）なので らせんごと' : '1 本では描けない対があるため らせんごと') : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? (NA_DLOOP && !G.clash ? 'by helix: a D-loop, another strand pairing inside a duplex' : 'by helix: some pairs do not fit one ladder') : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
+    ${G.nHel > 1 ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><span class="l">${L('らせんの分け方', 'Split')}</span><select id="oMulti"><option value="one"${G.segs ? '' : ' selected'}>${L('分けない', 'None')}</option><option value="multi"${G.segs ? ' selected' : ''}>${L(`らせんごと（${G.nHel} 本）`, `By helix (${G.nHel})`)}</option></select></div>
+    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? '鎖の対が輪になる分岐（四方向など）なので らせんごと' : NA_DLOOP && !G.clash ? 'D ループ（二本鎖の途中に別の鎖が対をつくる）なので らせんごと' : '1 本では描けない対があるため らせんごと') : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? 'by helix: strands paired round in a ring (a four-way junction, for example)' : NA_DLOOP && !G.clash ? 'by helix: a D-loop, another strand pairing inside a duplex' : 'by helix: some pairs do not fit one ladder') : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${segSideOf() === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${segSideOf() === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
@@ -3776,6 +3817,7 @@ function panel() {
     <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
     <div class="small">${L('どのらせんも ✥ で動かせ、2 本目からは ↻ で回せます（1 本目の ✥ を素早く 2 回押すと全部を元に戻します）。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Every helix moves with ✥, and those after the first turn with ↻ (two quick clicks on the first ✥ put them all back). On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
+    ${(isDp() || isLad()) && !isLig() && !isPP() && flipFound().size ? `<div class="r" title="${L(`対のない塩基のうち、塩基の中心がまわりの塩基対の軸から ${FLIP_MIN} Å 以上離れているもの（酵素のポケットに入った損傷塩基など）を、鎖の外側に反転させて描きます`, `Unpaired bases whose centre lies ${FLIP_MIN} Å or more from the axis of the pairs around them (a damaged base in an enzyme's pocket, for example) are drawn turned out beyond their strand`)}"><label><input type="checkbox" id="oFlip"${o.flipOut !== false ? ' checked' : ''}> ${L(`反転した塩基を外に描く（${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join('、')}）`, `Flipped-out bases drawn outside (${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join(', ')})`)}</label></div>` : ''}
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
 `;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
@@ -3984,6 +4026,7 @@ $('#side').addEventListener('change', e => {
     case 'oSegOpt': if (!switchLook(() => { o.segOpt = t.checked; })) { delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
     case 'oSegSide': if (!switchLook(() => { o.segSide = t.value; })) { delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
     case 'oLoopRound': o.loopRound = t.checked; relayout(); return redraw();
+    case 'oFlip': o.flipOut = t.checked; relayout(); return redraw();
     case 'oSsBand': if (!switchLook(() => { o.ssBand = t.checked; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oSegDir': if (!switchLook(() => { o.segDir = t.value; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oDup': if (!switchLook(() => { o.dup = +t.value; o.top = ''; o.plus1 = -1; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; } buildLadder(); panel(); return redraw();
@@ -4286,7 +4329,10 @@ function draftText(en, short = infoShort()) {
     marks.push(o.ntFill === 'part' ? Lx('触れた部分（塩基・糖・リン酸）を色で塗った。', ' Contacted bases, sugars and phosphates are filled.')
       : Lx('接触したヌクレオチドを鎖の色で塗った。', ' Contacted nucleotides are filled in their strand colour.'));
     if (o.grooves) marks.push(Lx('塩基の箱の太線は主溝側、3 つの点は副溝側の原子への接触を示す。', ' A bar on a base marks a contact on its major-groove edge, three dots one on its minor-groove edge.'));
-    if (o.num === 'rel') marks.push(Lx('ヌクレオチドの番号は中心からの位置（−1, +1）で、相補鎖は ′ を付けた。', ' Nucleotides are numbered from the centre (−1, +1); primes mark the complementary strand.'));
+    if (o.num === 'rel') marks.push(Lx('ヌクレオチドの番号は中心からの位置（−1, +1）で、相補鎖は ′ を付けた。', ' Nucleotides are numbered from the centre (−1, +1); primes mark the complementary strand.'));    const fl = (isDp() || isLad()) && G.where ? [...flipFound()].filter(([n]) => flipShown(n)) : [];
+    if (fl.length) { const nm = fl.map(([n, d]) => `${D.nts[n].ch}:${D.nts[n].rn}${D.nts[n].rs}${D.nts[n].ic || ''}` + (D.nts[n].xb ? '' : Lx('（塩基なし、C1′ で判定）', ', no base, by its C1′')));
+      marks.push(Lx(`らせんの外へ反転した塩基（${nm.join('、')}；まわりの塩基対の軸から ${fl.map(([, d]) => d.toFixed(0)).join('、')} Å）は、鎖の外側に描いた。`,
+        ` ${fl.length > 1 ? 'Bases' : 'The base'} flipped out of the helix (${nm.join(', ')}; ${fl.map(([, d]) => d.toFixed(0)).join(', ')} Å from the axis of the pairs around ${fl.length > 1 ? 'them' : 'it'}) ${fl.length > 1 ? 'are' : 'is'} drawn outside the strand.`)); }
   }
   // the colour choice exists in the unrolled and axial views only; elsewhere names are in chain colours
   const rc = isDp() ? o.resCol : 'chain';

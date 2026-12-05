@@ -41,7 +41,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which reuses or adds an interface-table row there and returns the data. `D.ana` (row number, title, cut, areas) names
   that ShikaMol analysis; `anaNote()` shows it in the panel footer. `#srcCut` is ShikaMol's shared contact criterion (localStorage `pdv_crit2`, key `cont`, default 4.0 Å, 3–6).
   "3D を ShikaMol で見る" opens ShikaMol in a tab (`?pdb=` or the file handed over at `#shikaplot-open-structure`).
-- Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
+- Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P), `xc1` (C1′) and `xb` (centre of the base rings, missing for an abasic site and in older data)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
   atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
@@ -102,6 +102,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   read on the straight helix (`unbent(f)`). Graph views: `autoPlaceDp` limits each name to its arm (`cornerLim`: inside
   a bend, its side of the halving line; `pack1D` takes `lo`/`hi`), and `drawDp` turns names with their arm (`turnAt`),
   flipped by 180° where they would read upside down.
+- Flipped-out bases: `flipFound()` (cached on D as `__flip`, n → Å; unpaired, Watson–Crick pairs on both sides within 5 nt, base centre `xb` ≥ `FLIP_MIN` (10 Å) from the axis of the C1′ midpoints of those pairs (`mainAxes`), or C1′ ≥ `FLIP_C1` (11 Å) when there is no base; nothing for data without `xb`), `flipShown(n)` (`S.opt.flipOut`, `#oFlip`; not loop or linker nucleotides): `ntUV` mirrors the nucleotide across its phosphate line; `flipAny()` widens `dpBase()` and the first name row of `autoPlace` (`g0`); the nucleotide title and `draftText` give the distance.
+- Junction detection in `buildLadder`: `NA_DLOOP` = true for a D-loop, 'ring' for strands paired round in a ring (four-way junction); either makes the split default to by helix (`oMulti` is offered only when `G.nHel` > 1).
 - Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
   across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix;
