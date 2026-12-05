@@ -72,7 +72,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
   `kindDir`) and the name style `#oNameSty` text | box | fill (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
   with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates and `spreadNames` moves
-  names laid out now up to `SPREAD_MAX` apart where there is room); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  names laid out now up to `SPREAD_MAX` apart where there is room; before that `untangle` tries places within about a
+  nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
+  `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
@@ -158,8 +160,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
   Other contacts: `types.cont.on` (default off) alone decides both their lines and residues with only them (the old `onlyCont`
   is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
-  `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, the wheel on `#wrap`: plain wheel zooms too,
-  Shift + wheel and sideways swipes scroll; moving is the right or middle mouse button anywhere on the view, or one finger on the white room); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
+  `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, the wheel on `#wrap`: a mouse wheel zooms, a trackpad swipe moves (`fromPad`: wheelDeltaY = −3 × deltaY, deltaX, `padUntil`), Ctrl/⌘ + wheel
+  (pinch) zooms, Shift + wheel moves sideways; moving is also the right or middle mouse button anywhere on the view, Space + left drag (`spaceHeld`,
+  `#wrap.hand`), or one finger on the white room); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
   screen they change `figView` (applied in `fit()`), otherwise `S.opt.zoom` and the scroll of `#wrap`.
   Outside full screen `fit()` puts a margin of half the view round `#map` (kept in step by a ResizeObserver on `#wrap`) and
   centres the scroll when the figure or layout changes (`fit.key` = mapId|kind); panning is taken on `#wrap` in capture (the figure and the
