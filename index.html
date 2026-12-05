@@ -3419,12 +3419,35 @@ function autoPlacePP(cols, keep) {
     }
   });
 }
+/* A name dropped on another hid it, and the hidden one could not be taken any more (the one on top always got the
+   press). Names that cover each other are moved apart: the one dropped last keeps its place, then names moved by hand
+   (newest first), and a name that is covered goes to the nearest free place along its column (or row) */
+let ppLast = new Set();
+function ppUnstack(keys, R) {
+  const box = k => { const [x, y] = S.pos[k], [w, h] = labelSize(R.get(k)); return [x - w / 2, y - h / 2, x + w / 2, y + h / 2]; };
+  const hit = (a, b) => Math.min(a[2], b[2]) - Math.max(a[0], b[0]) > 2 && Math.min(a[3], b[3]) - Math.max(a[1], b[1]) > 2;
+  const m = movedOf(), rank = k => ppLast.has(k) ? -1e6 : m.includes(k) ? -1 - m.indexOf(k) : 0;
+  const order = keys.filter(k => S.pos[k] && R.get(k)).map((k, i) => [k, rank(k), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]);
+  const placed = [], along = ppH() ? 0 : 1, step = 2;
+  for (const k of order) {
+    let b = box(k);
+    if (placed.some(q => hit(b, q))) {
+      const p0 = S.pos[k].slice();
+      for (let n = 1; n < 2000; n++) {
+        const d = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * step, p = p0.slice(); p[along] += d; S.pos[k] = p; b = box(k);
+        if (!placed.some(q => hit(b, q))) break;
+      }
+    }
+    placed.push(b);
+  }
+}
 function drawPP() {
   const o = S.opt, R = resByKey(), cs = ppShown(), cols = ppColumns(cs);
   G.ppW = null;
   if (o.ppEven !== false) G.ppW = cols.map(bs => Math.max(0, ...bs.flatMap(b => b.res).map(r => labelSize(r)[0])));
   const X = ppX(), h = ppRowH();
   autoPlacePP(cols, true);
+  ppUnstack(cols.flatMap(bs => bs.flatMap(b => b.res.map(r => r.key))), R);
   const gLines = el('g', {id: 'interactions'}, root), gSse = el('g', {id: 'elements'}, root), gLab = el('g', {id: 'residues'}, root);
   // lines: one per residue pair and type, from the edge of one name to the edge of the other; several types side by side
   const groups = new Map();
@@ -3516,12 +3539,13 @@ function drawPP() {
   if (o.chLegend) cols.forEach((blocks, s) => {
     const chs = [...new Set(blocks.map(b => b.ch))], k = '__pp' + s;
     if (!chs.length) return;
-    let x = 0; const parts = chs.map(ch => [ch, measure(chainName(ch), o.font + 1, true)]), wAll = parts.reduce((t, p) => t + p[1], 0) + 8 * (parts.length - 1);
+    const side = s ? D.pp.chB : D.pp.chA, lab = side && side !== '*' && !ppChs(side).every(ppIsCh) ? ppSide(side, o.legendEn) : null;
+    let x = 0; const parts = lab ? [[null, measure(lab, o.font + 1, true)]] : chs.map(ch => [ch, measure(chainName(ch), o.font + 1, true)]), wAll = parts.reduce((t, p) => t + p[1], 0) + 8 * (parts.length - 1);
     // rows: the heading stands left of its row
     if (!S.pos[k]) S.pos[k] = ppH() ? [left - 16 - wAll / 2, ppY()[s] + o.font * 0.36] : [X[s], top];
     const g = el('g', {id: s ? 'heading-B' : 'heading-A', transform: `translate(${S.pos[k]})`, 'data-drag': k}, root);
     x = -wAll / 2;
-    for (const [ch, w] of parts) { el('text', {x: x + w / 2, y: 0, 'font-size': o.font + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: readable(chainColor(ch))}, g, chainName(ch)); x += w + 8; }
+    for (const [ch, w] of parts) { el('text', {x: x + w / 2, y: 0, 'font-size': o.font + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: ch == null ? '#374151' : readable(chainColor(ch))}, g, ch == null ? lab : chainName(ch)); x += w + 8; }
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
   });
   // where the partner comes from, for a symmetry copy: the operator, and that 2-fold pairs are shown once
@@ -3981,7 +4005,10 @@ const endDrag = e => {
   if ((drag.nt != null && drag.route == null) || drag.ntr != null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
   if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) carry = {same: true}; saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
-  if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
+  if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) {
+    for (const q of drag.keys || [drag.k]) { const i = m.indexOf(q); if (i >= 0) m.splice(i, 1); m.push(q); }     // newest last
+    ppLast = new Set(drag.keys || [drag.k]);
+  }
   drag = null; saveLayout(); redo(() => draw());
   hlShow();      // the drawing was made anew: mark the item under the pointer again
 };
@@ -4577,7 +4604,13 @@ function partnerOf(en) {
 }
 /* one side of a protein–protein figure as text: ShikaMol sends 'A+B' when a side is several chains analysed together */
 const ppChs = v => String(v || '').split('+').map(x => x.trim()).filter(Boolean);
-const ppSide = (v, en) => { const l = ppChs(v); return (en ? (l.length > 1 ? 'chains ' : 'chain ') : 'Chain ') + l.map(chainName).join(' + '); };
+// a side may also be a residue range or a saved selection ('DBD (A 45–120)', '★name'): those keep their label
+const ppIsCh = p => /^[A-Za-z0-9]+$/.test(p);
+const ppSide = (v, en) => {
+  const l = ppChs(v);
+  if (l.every(ppIsCh)) return (en ? (l.length > 1 ? 'chains ' : 'chain ') : 'Chain ') + l.map(chainName).join(' + ');
+  return l.map(p => ppIsCh(p) ? (en ? 'chain ' : 'Chain ') + chainName(p) : p === 'ほかのタンパク質' ? (en ? 'the other proteins' : p) : p).join(' + ');
+};
 // whether a side holds residues of more than one chain (then each residue and element is named with its chain)
 const ppMulti = side => new Set(D.res.filter(r => (r.side ? 1 : 0) === side).map(r => r.ch)).size > 1;
 // the protein side; for a protein–protein figure, the first of the two sides
