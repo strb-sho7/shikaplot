@@ -1122,8 +1122,8 @@ function autoPlace(cs, keep) {
     D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
       q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   }
-  const clear = (q, sz, r) => boxes.every(([p, z, rb]) => r && rb ? labGap(r, q, rb, p) >= 3 : Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
-    && dna.every(p => r ? labClear(r, q, p, 8) : Math.abs(p[0] - q[0]) >= sz[0] / 2 + 8 || Math.abs(p[1] - q[1]) >= sz[1] / 2 + 8);
+  const clr = nameClr(), clear = (q, sz, r) => boxes.every(([p, z, rb]) => r && rb ? labGap(r, q, rb, p) >= 3 : Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
+    && dna.every(p => r ? labClear(r, q, p, clr) : Math.abs(p[0] - q[0]) >= sz[0] / 2 + clr || Math.abs(p[1] - q[1]) >= sz[1] / 2 + clr);
   for (const it of items) {
     let A = arm(it.u), lv = lvOf(it.side, A.i), half = along(it.size, A) / 2 + gap; const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
     let n = 0, du = 0;
@@ -1207,7 +1207,7 @@ function untangle(news, by) {
     const z = sz.get(k);
     for (const o of all) { if (o === k) continue; const q = pos.get(o), w = sz.get(o);
       if (Math.abs(q[0] - p[0]) < (z[0] + w[0]) / 2 + 4 && Math.abs(q[1] - p[1]) < (z[1] + w[1]) / 2 + 4 && labGap(R.get(k), p, R.get(o), q) < 4) return false; }
-    return dna.every(q => labClear(R.get(k), p, q, 8));
+    return dna.every(q => labClear(R.get(k), p, q, nameClr()));
   };
   const W = DP.W;
   for (let round = 0; round < 2; round++) for (const k of news) {
@@ -1227,6 +1227,9 @@ function untangle(news, by) {
   for (const k of news) if (pos.has(k)) S.pos[k] = pos.get(k);
 }
 const NAME_GAP = 14;
+// how far names keep from the drawn nucleotides when they are settled (8 at the default); it follows the slider for
+// the gap to the names, so that names brought closer to the strands are not pushed back out again
+const nameClr = () => Math.max(2, 8 * ((S.opt.sz && S.opt.sz.N) || 1));
 /* Names packed edge to edge are hard to tell apart: where there is room, a name laid out now steps a little away from
    its closest neighbour (at most SPREAD_MAX from its place), staying clear of the nucleotides and of every other name */
 const SPREAD_WANT = 9, SPREAD_MAX = 12;
@@ -1239,7 +1242,7 @@ function spreadNames(news, all) {
     q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   // the gap between two upright boxes (negative when they overlap)
   const near = (a, p) => { let m = Infinity; for (const b of items) if (b !== a && Math.abs(b.p[0] - p[0]) < 200 && Math.abs(b.p[1] - p[1]) < 200) m = Math.min(m, labGap(R.get(a.k), p, R.get(b.k), b.p)); return m; };
-  const dnaOk = (a, p) => dna.every(q => labClear(R.get(a.k), p, q, 8));
+  const clr = nameClr(), dnaOk = (a, p) => dna.every(q => labClear(R.get(a.k), p, q, clr));
   const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
   for (let it = 0; it < 4; it++) for (const a of items) {
     if (a.fixed) continue;
@@ -1260,7 +1263,7 @@ function spreadNames(news, all) {
 // place given above and pushed off the other names and the nucleotides (only names laid out now move)
 // boxOf(r, p): the name's box as [x0, y0, x1, y1] about its place p (default: centred, labelSize)
 function unclash(news, all, boxOf) {
-  const R = resByKey(), mv = new Set(news), pad = 5, m = 8;
+  const R = resByKey(), mv = new Set(news), pad = 5, m = nameClr();
   const items = all.filter(k => S.pos[k] && R.get(k)).map(k => { const r = R.get(k), p = S.pos[k], b = boxOf ? boxOf(r, p) : null, sz = b ? [b[2] - b[0], b[3] - b[1]] : labelSize(r);
     return {k, ideal: p.slice(), p: p.slice(), sz, o: b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0], fixed: !mv.has(k)}; });
   if (!items.some(a => !a.fixed)) return;
