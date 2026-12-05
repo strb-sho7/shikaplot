@@ -160,7 +160,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   struct / step; 'right' and the typed angle (`bendAng`) still work for old layouts and are shown only when set. The
   angle being set is drawn beside the pointer during a bend drag (`drag.at`, class `ui`).
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
-  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, and N: the gap to the names alone, `DP.gap` and `autoPlace`'s `NAME_GAP`; applied to `DP` in `drawDp`),
+  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, and N: the gap to the names alone, `DP.gap` and `autoPlace`'s `NAME_GAP`, its slider in the Figure tab under the text size; `nameClr()` (8 × N, at least 2) is the clearance from nucleotides in `autoPlace`'s `clear`, `untangle`, `spreadNames` and `unclash`; applied to `DP` in `drawDp`),
   `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
   `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag

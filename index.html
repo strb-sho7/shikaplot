@@ -1122,8 +1122,8 @@ function autoPlace(cs, keep) {
     D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
       q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   }
-  const clear = (q, sz, r) => boxes.every(([p, z, rb]) => r && rb ? labGap(r, q, rb, p) >= 3 : Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
-    && dna.every(p => r ? labClear(r, q, p, 8) : Math.abs(p[0] - q[0]) >= sz[0] / 2 + 8 || Math.abs(p[1] - q[1]) >= sz[1] / 2 + 8);
+  const clr = nameClr(), clear = (q, sz, r) => boxes.every(([p, z, rb]) => r && rb ? labGap(r, q, rb, p) >= 3 : Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
+    && dna.every(p => r ? labClear(r, q, p, clr) : Math.abs(p[0] - q[0]) >= sz[0] / 2 + clr || Math.abs(p[1] - q[1]) >= sz[1] / 2 + clr);
   for (const it of items) {
     let A = arm(it.u), lv = lvOf(it.side, A.i), half = along(it.size, A) / 2 + gap; const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
     let n = 0, du = 0;
@@ -1207,7 +1207,7 @@ function untangle(news, by) {
     const z = sz.get(k);
     for (const o of all) { if (o === k) continue; const q = pos.get(o), w = sz.get(o);
       if (Math.abs(q[0] - p[0]) < (z[0] + w[0]) / 2 + 4 && Math.abs(q[1] - p[1]) < (z[1] + w[1]) / 2 + 4 && labGap(R.get(k), p, R.get(o), q) < 4) return false; }
-    return dna.every(q => labClear(R.get(k), p, q, 8));
+    return dna.every(q => labClear(R.get(k), p, q, nameClr()));
   };
   const W = DP.W;
   for (let round = 0; round < 2; round++) for (const k of news) {
@@ -1227,6 +1227,9 @@ function untangle(news, by) {
   for (const k of news) if (pos.has(k)) S.pos[k] = pos.get(k);
 }
 const NAME_GAP = 14;
+// how far names keep from the drawn nucleotides when they are settled (8 at the default); it follows the slider for
+// the gap to the names, so that names brought closer to the strands are not pushed back out again
+const nameClr = () => Math.max(2, 8 * ((S.opt.sz && S.opt.sz.N) || 1));
 /* Names packed edge to edge are hard to tell apart: where there is room, a name laid out now steps a little away from
    its closest neighbour (at most SPREAD_MAX from its place), staying clear of the nucleotides and of every other name */
 const SPREAD_WANT = 9, SPREAD_MAX = 12;
@@ -1239,7 +1242,7 @@ function spreadNames(news, all) {
     q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   // the gap between two upright boxes (negative when they overlap)
   const near = (a, p) => { let m = Infinity; for (const b of items) if (b !== a && Math.abs(b.p[0] - p[0]) < 200 && Math.abs(b.p[1] - p[1]) < 200) m = Math.min(m, labGap(R.get(a.k), p, R.get(b.k), b.p)); return m; };
-  const dnaOk = (a, p) => dna.every(q => labClear(R.get(a.k), p, q, 8));
+  const clr = nameClr(), dnaOk = (a, p) => dna.every(q => labClear(R.get(a.k), p, q, clr));
   const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
   for (let it = 0; it < 4; it++) for (const a of items) {
     if (a.fixed) continue;
@@ -1260,7 +1263,7 @@ function spreadNames(news, all) {
 // place given above and pushed off the other names and the nucleotides (only names laid out now move)
 // boxOf(r, p): the name's box as [x0, y0, x1, y1] about its place p (default: centred, labelSize)
 function unclash(news, all, boxOf) {
-  const R = resByKey(), mv = new Set(news), pad = 5, m = 8;
+  const R = resByKey(), mv = new Set(news), pad = 5, m = nameClr();
   const items = all.filter(k => S.pos[k] && R.get(k)).map(k => { const r = R.get(k), p = S.pos[k], b = boxOf ? boxOf(r, p) : null, sz = b ? [b[2] - b[0], b[3] - b[1]] : labelSize(r);
     return {k, ideal: p.slice(), p: p.slice(), sz, o: b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : [0, 0], fixed: !mv.has(k)}; });
   if (!items.some(a => !a.fixed)) return;
@@ -3978,6 +3981,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="small">${L('残基は、DNA に接している原子の平均位置を、DNA のらせん軸のまわりの角度と軸からの距離で置きます。軸はリン酸の位置に円筒を当てはめて求めるので、大きく曲がった DNA には向きません。0° は「+1 にする塩基」の塩基対の副溝側です（「残基を回す」で回すと、円と目盛りはそのままで残基だけが回り、0° の向きはその分ずれます。ずれは図の注記に書きます）。点にマウスを重ねると角度・距離・高さが出ます。', 'Residues sit at the angle around the DNA helix axis and the distance from it of the mean of their atoms touching the DNA. The axis is a cylinder fitted to the phosphates, so strongly bent DNA does not suit. 0° is the minor-groove side of the +1 base pair ("Turn residues" turns the residues only; the rings and ticks stay, and the note gives the new 0°). Hover a dot for angle, distance and height.')}</div>` : ''}
 `)) + sec(L('文字・凡例・表示', 'Text, legends, view'), `
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
+    ${isDp() || isLad() ? slider('N', L('残基名までの距離', 'Gap to names'), L('リン酸から残基名までのすき間だけを変えます（塩基対の長さはそのまま）', 'Only the gap between the phosphates and the residue names (base pairs keep their length)'), 0.2) : ''}
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かしたものはすべてもとの状態にもどります', 'Everything moved by hand goes back to where it started')}">${L('初期状態に戻す', 'Back to the initial layout')}</button></div>
@@ -4040,7 +4044,6 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${slider('B', L('塩基', 'Base'), L('塩基の箱の大きさ', 'Size of the base boxes'))}
     ${slider('W', L('1 塩基の幅', 'Per nucleotide'), L('らせんに沿った 1 塩基あたりの間隔（箱が重ならない幅より狭くはなりません）', 'Spacing along the helix per nucleotide (never so narrow that boxes overlap)'))}
     ${slider('A', L('全体の幅', 'Overall width'), L('塩基対の長さと、鎖から残基の列までの距離', 'Length of the base pairs and distance from the strands to the residue columns'))}
-    ${slider('N', L('残基名までの距離', 'Gap to names'), L('リン酸から残基名までのすき間だけを変えます（塩基対の長さはそのまま）', 'Only the gap between the phosphates and the residue names (base pairs keep their length)'), 0.2)}
     <div class="r"><button id="bSzReset">${L('標準の大きさに戻す', 'Default sizes')}</button></div>
     <div class="small">${L('100% が標準です。', '100% is the default.')}</div>`);
   const tabBar = `<div id="ptabs">${tabs.map(([k, n]) => `<button data-ptab="${k}"${k === ptab ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
