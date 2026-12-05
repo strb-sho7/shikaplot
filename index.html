@@ -810,7 +810,7 @@ function routeLegs(A1, B1, {o, q}) {
 function segPlace() {
   const adj = segAdjOf(), base = segBase(), tidy = segTidy();
   G.legs = null; G.routes = null;
-  const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0), m: s.m}; });
+  const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; const m = (s.m || 1) * (a.m || 1); return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0), m: m < 0 ? -1 : undefined}; });
     if (tidy) segRoutes(P);
     return P; };
   return (G.segP = !tidy || S.opt.segOpt === false ? lay() : lay(layoutPick(lay)));
@@ -822,7 +822,7 @@ function segPlace() {
 const SEG_SLACK = 4;
 function layoutPick(lay) {
   const cs = shownContacts(), o = S.opt;
-  const sig = [o.kind, segSideOf(), DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
+  const sig = [o.kind, segSideOf(), DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), segAdjOf().flatMap((a, i) => a && a.m === -1 ? [i] : []).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
   let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
   const store = (S.segPick ||= {}), had = store[o.kind];
   // names carried over from the other name style keep the helices turned as they were there
@@ -1481,9 +1481,9 @@ const XY0 = (u, v) => vert() ? [v, u] : [u, v];
    The first helix's own placement (G.segP[0]: unturned at its own columns unless turned or moved by hand) then places
    that frame on the page, so turning the first helix turns it alone and the others stay where they are on the page,
    as the joining lines (segRoutes, from the placements) do */
-function frame0() { const s = G && G.segs && G.segP && G.segP[0]; return s && (s.th || s.x !== s.u0 || s.y) ? s : null; }
-function frOut(u, v) { const s = frame0(); if (!s) return [u, v]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), du = u - s.u0; return [s.x + du * c - v * sn, s.y + du * sn + v * c]; }
-function frIn(x, y) { const s = frame0(); if (!s) return [x, y]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), dx = x - s.x, dy = y - s.y; return [s.u0 + dx * c + dy * sn, -dx * sn + dy * c]; }
+function frame0() { const s = G && G.segs && G.segP && G.segP[0]; return s && (s.th || s.x !== s.u0 || s.y || s.m === -1) ? s : null; }
+function frOut(u, v) { const s = frame0(); if (!s) return [u, v]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), du = u - s.u0; v *= s.m || 1; return [s.x + du * c - v * sn, s.y + du * sn + v * c]; }
+function frIn(x, y) { const s = frame0(); if (!s) return [x, y]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), dx = x - s.x, dy = y - s.y; return [s.u0 + dx * c + dy * sn, (-dx * sn + dy * c) * (s.m || 1)]; }
 function bendUV(u, v) {
   const P = G && G.bendPlan; if (!P || !P.length) return frOut(u, v);
   let x = u, y = v;
@@ -1519,16 +1519,23 @@ function bendHandles(parent) {
   });
 }
 // each helix after the first has two handles: ✥ in its middle moves it, ↻ beyond its right end turns it about its middle
+// the page rotation of arm k at u (turnAt reads the arm from u, and a handle may stand beyond its own arm's columns)
+const armTurn = (u, k) => { const a = XY0(...bendArm(u, 0, k)), b = XY0(...bendArm(u + 1, 0, k)), a0 = XY0(u, 0), b0 = XY0(u + 1, 0);
+  return (Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(b0[1] - a0[1], b0[0] - a0[0])) * 180 / Math.PI; };
 function segHandles(parent) {
   G.segs.forEach((g, k) => {
     if (g.link) return;
     const u0 = (g.c0 + g.c1) / 2 * DP.W;
-    for (const [m, u, t] of [['m', u0, '✥'], ['r', Math.max(g.c1 * DP.W, (g.loopU || 0) - 0.6 * DP.W) + 1.4 * DP.W, '↻']]) {
+    for (const [m, u, t] of [['m', u0, '✥'], ['r', Math.max(g.c1 * DP.W, (g.loopU || 0) - 0.6 * DP.W) + 1.4 * DP.W, '↻'], ['f', g.c0 * DP.W - 1.4 * DP.W, '⇄']]) {
       const q = XY0(...bendArm(u, 0, k));
       const h = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__seg:${k}:${m}`}, parent);
       el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, h);
-      el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, h, t);
-      el('title', {}, h, `${g.name} — ` + (m === 'm' ? L('ドラッグで動かす（ダブルクリックで元に戻す）', 'drag to move (double-click to reset)')
+      // ⇄ is drawn as two arrows across the helix (fonts draw the character in different ways)
+      if (m === 'f') el('path', {d: 'M-5,-2.5H5M2.5,-5L5,-2.5L2.5,0M5,2.5H-5M-2.5,0L-5,2.5L-2.5,5', fill: 'none', stroke: '#2563eb', 'stroke-width': 1.5,
+        'stroke-linecap': 'round', 'stroke-linejoin': 'round', transform: `rotate(${(vert() ? 0 : 90) + armTurn(u, k)})`}, h);
+      else el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, h, t);
+      el('title', {}, h, `${g.name} — ` + (m === 'f' ? L('押すと 2 本の鎖の位置を入れ替える（らせんを軸で裏返す。もう一度押すと戻る）', 'click to swap the two strands (the helix mirrored across its axis; click again to undo)')
+        : m === 'm' ? L('ドラッグで動かす（ダブルクリックで元に戻す）', 'drag to move (double-click to reset)')
         : L('ドラッグで回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'drag to turn (Shift: 15° steps; double-click to reset)')));
     }
   });
@@ -3513,10 +3520,20 @@ function bendResetArm(i) {
   relayout(); saveLayout(); draw();
 }
 function segResetArm(k) {
-  const keep = keepArms();
-  delete segAdjOf()[k]; G.bendPlan = bendPlan();
+  const keep = keepArms(), m = (segAdjOf()[k] || {}).m;
+  // the strands swapped by hand stay swapped (⇄ swaps them back)
+  delete segAdjOf()[k]; if (m === -1) segAdjOf()[k] = {m}; G.bendPlan = bendPlan();
   for (const [q, o] of Object.entries(keep)) S.pos[q] = XY0(...bendArm(o.uv[0], o.uv[1], o.k));
   relayout(); saveLayout(); draw();
+}
+/* ⇄ swaps the two strands of a helix: it is drawn as its mirror image across its axis, so a strand that leaves it to
+   pair elsewhere (a target strand going on to the guide RNA, a base flipped towards another strand) can face that side.
+   Names not moved by hand are laid out again, and lines reshaped by hand are drawn anew */
+function segMirror(k) {
+  const adj = segAdjOf(), a = {...(adj[k] || {})};
+  if (a.m === -1) delete a.m; else a.m = -1;
+  adj[k] = a; delete (S.routeAdj || {})[S.opt.kind];
+  G.bendPlan = bendPlan(); relayout(); saveLayout(); draw();
 }
 /* The first helix is drawn unturned, as the frame every other helix is placed in. Moving or turning it therefore
    moves the others the opposite way (in the frame of the placements, segPlace), and while the drag lasts the whole
@@ -3608,6 +3625,7 @@ $('#map').addEventListener('pointerdown', e => {
   }
   if (k.startsWith('__seg:')) {
     const [, si, m] = k.split(':'), i = +si, now = performance.now();
+    if (m === 'f') { segMirror(i); e.preventDefault(); return; }
     // the first helix is where the others are placed from: two quick presses on it put every helix back
     if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (i || m === 'r') segResetArm(i); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); } e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
