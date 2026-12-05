@@ -776,7 +776,7 @@ function segPlace() {
 const SEG_SLACK = 4;
 function layoutPick(lay) {
   const cs = shownContacts(), o = S.opt;
-  const sig = [o.kind, o.segSide, DP.W, vPho(), o.font, o.rot, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
+  const sig = [o.kind, o.segSide, DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
   let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
   const store = (S.segPick ||= {}), had = store[o.kind];
   if (had && had.key === h) return new Map(had.f);
@@ -842,7 +842,7 @@ function layoutScore(P) {
     const names = [];
     for (const [k, list] of by) {
       const r = R.get(k), p = S.pos[k]; if (!r || !p) continue;
-      let o; if (isDp()) o = nameBox(r, p); else { const z = labelSize(r); o = [-z[0] / 2, -z[1] / 2, z[0] / 2, z[1] / 2]; }
+      const o = labBox(r, p);
       names.push({c: p, box: [p[0] + o[0], p[1] + o[1], p[0] + o[2], p[1] + o[3]], list});
     }
     const legs = (G.routes || []).flatMap(r => r.slice(1).map((q, j) => [pg(r[j]), pg(q)]));
@@ -986,9 +986,12 @@ function tagW(r, f, bold) {
 }
 // names drawn on a tinted box: 'box' with an outline in the chain colour, 'fill' without
 const boxed = () => S.opt.style === 'box' || S.opt.style === 'fill';
+// text widths are measured once per name and settings (the layout asks for them many times)
+const LAB_W = new WeakMap();
 function labelSize(r) {
-  const f = S.opt.font;
-  let w = measure(resText(r), f, false) + tagW(r, f, false);
+  const f = S.opt.font, t = resText(r), key = `${t}|${f}|${S.opt.chainTag}|${S.opt.sseTag}|${S.opt.fmt}`, c = LAB_W.get(r);
+  let w = c && c.key === key ? c.w : null;
+  if (w == null) { w = measure(t, f, false) + tagW(r, f, false); LAB_W.set(r, {key, w}); }
   // in the two-column view every name of a column has the width of the widest, so the column edges are straight
   if (G && G.ppW && r.side != null) w = Math.max(w, G.ppW[r.side ? 1 : 0] - (boxed() ? 10 : 4));
   return [w + (boxed() ? 10 : 4), f + (boxed() ? 7 : 3)];
@@ -1003,7 +1006,9 @@ function autoPlace(cs, keep) {
   // Names stay upright on the page, so on an arm turned by a bend the room a name needs along and across the
   // helix changes: a flat name on an arm turned 90° is short along it and wide across, like a name on end
   const armOf = u => P.filter(b => u > b.up).length;
-  const arm = u => { const a = P.slice(0, armOf(u)).reduce((t, b) => t + b.phi, 0); return {i: armOf(u), c: Math.abs(Math.cos(a)), s: Math.abs(Math.sin(a))}; };
+  // names turned with their arm (nameTurn 'arm') stand on it as on a straight helix
+  // (the names' own angle, rotDeg, counts the same way: what matters is the name's angle to its arm)
+  const arm = u => { const a = (pageNames() ? P.slice(0, armOf(u)).reduce((t, b) => t + b.phi, 0) : 0) - rotDeg() * Math.PI / 180; return {i: armOf(u), c: Math.abs(Math.cos(a)), s: Math.abs(Math.sin(a))}; };
   // two upright boxes side by side in a direction (c, s) away from the page's axes are clear of each other once
   // they are clear in x or in y, so the spacing needed is the smaller of the two
   const mix = (A, x, y) => Math.min(A.c > 1e-3 ? x / A.c : Infinity, A.s > 1e-3 ? y / A.s : Infinity);
@@ -1054,13 +1059,13 @@ function autoPlace(cs, keep) {
   // with a bend, places are also checked on the page against the names already placed and the nucleotides
   const boxes = [], dna = [];
   if (P.length) {
-    if (keep) for (const k of by.keys()) if (S.pos[k] && R.get(k)) boxes.push([S.pos[k], labelSize(R.get(k))]);
+    if (keep) for (const k of by.keys()) if (S.pos[k] && R.get(k)) boxes.push([S.pos[k], labSize(R.get(k), S.pos[k]), R.get(k)]);
     // the drawn parts and the points between them, so a name does not sit on a backbone or base-pair line
     D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
       q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   }
-  const clear = (q, sz) => boxes.every(([p, z]) => Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
-    && dna.every(p => Math.abs(p[0] - q[0]) >= sz[0] / 2 + 8 || Math.abs(p[1] - q[1]) >= sz[1] / 2 + 8);
+  const clear = (q, sz, r) => boxes.every(([p, z, rb]) => r && rb ? labGap(r, q, rb, p) >= 3 : Math.abs(p[0] - q[0]) >= (z[0] + sz[0]) / 2 + 3 || Math.abs(p[1] - q[1]) >= (z[1] + sz[1]) / 2 + 3)
+    && dna.every(p => r ? labClear(r, q, p, 8) : Math.abs(p[0] - q[0]) >= sz[0] / 2 + 8 || Math.abs(p[1] - q[1]) >= sz[1] / 2 + 8);
   for (const it of items) {
     let A = arm(it.u), lv = lvOf(it.side, A.i), half = along(it.size, A) / 2 + gap; const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - half < q && u + half > p);
     let n = 0, du = 0;
@@ -1075,20 +1080,20 @@ function autoPlace(cs, keep) {
         for (let u = b.up + dir * h2, j = 0; j < 160; j++, u += dir * 4) {
           if (armOf(u) !== A2.i) break;
           const q = XY(u, it.side === 0 ? -d : d), cost = Math.hypot(q[0] - it.at[0], q[1] - it.at[1]) + k * 6;
-          if (best && cost >= best.cost || !clear(q, it.size)) continue;
+          if (best && cost >= best.cost || !clear(q, labSize(R.get(it.k), q), R.get(it.k))) continue;
           best = {cost, k, u, lv: lvOf(it.side, A2.i), half: h2, A: A2};
         }
       }
       if (best) { n = best.k; du = best.u - it.u; lv = best.lv; half = best.half; A = best.A; }
       else { n = 12; du = 0; }
     } else for (;; n++) { const f = slide(it, A).find(d => { const u = corner(it, A, n, it.u + d), v = Y.bP + firstOf(A) + n * stepOf(A);
-      return armOf(u) === A.i && free(n, u) && (!P.length || clear(XY(u, it.side === 0 ? -v : v), it.size)); }); if (f !== undefined) { du = corner(it, A, n, it.u + f) - it.u; break; } }
+      return armOf(u) === A.i && free(n, u) && (!P.length || (q => clear(q, labSize(R.get(it.k), q), R.get(it.k)))(XY(u, it.side === 0 ? -v : v))); }); if (f !== undefined) { du = corner(it, A, n, it.u + f) - it.u; break; } }
     (lv[n] ||= []).push([it.u + du - half, it.u + du + half]);
     const d = Y.bP + firstOf(A) + n * stepOf(A);
-    S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d); boxes.push([S.pos[it.k], it.size]);
+    S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d); boxes.push([S.pos[it.k], labSize(R.get(it.k), S.pos[it.k]), R.get(it.k)]);
   }
   outsideNames(items.map(it => it.k), by);
-  if (P.length) unclash(items.map(it => it.k), [...by.keys()]);
+  if (P.length) unclash(items.map(it => it.k), [...by.keys()], labBox);
   // the finishing touches are left out while layoutPick compares layouts (many of them, and they change little)
   if (!scoring) { untangle(items.map(it => it.k), by); spreadNames(items.map(it => it.k), [...by.keys()]); }
 }
@@ -1120,7 +1125,7 @@ function untangle(news, by) {
   const R = resByKey(), all = [...by.keys()].filter(k => S.pos[k] && R.get(k)), mv = new Set(news);
   if (!news.length || all.length < 2) return;
   const tg = new Map(all.map(k => [k, [...new Map(by.get(k).map(c => [c.n + c.part, ntPoint(c.n, c.part, c.g)])).values()].filter(Boolean)]));
-  const sz = new Map(all.map(k => [k, labelSize(R.get(k))]));
+  const sz = new Map(all.map(k => [k, labSize(R.get(k), S.pos[k])]));
   const box = (k, p) => { const z = sz.get(k); return [p[0] - z[0] / 2 - 1, p[1] - z[1] / 2 - 1, p[0] + z[0] / 2 + 1, p[1] + z[1] / 2 + 1]; };
   // a line leaves the name at its edge: from there to the nucleotide
   const segs = (k, p) => tg.get(k).map(t => { const z = sz.get(k), dx = t[0] - p[0], dy = t[1] - p[1], s = Math.min(Math.abs(dx) > 1e-6 ? z[0] / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? z[1] / 2 / Math.abs(dy) : Infinity, 1);
@@ -1143,8 +1148,8 @@ function untangle(news, by) {
   const clear = (k, p) => {
     const z = sz.get(k);
     for (const o of all) { if (o === k) continue; const q = pos.get(o), w = sz.get(o);
-      if (Math.abs(q[0] - p[0]) < (z[0] + w[0]) / 2 + 4 && Math.abs(q[1] - p[1]) < (z[1] + w[1]) / 2 + 4) return false; }
-    return dna.every(q => Math.abs(q[0] - p[0]) >= z[0] / 2 + 8 || Math.abs(q[1] - p[1]) >= z[1] / 2 + 8);
+      if (Math.abs(q[0] - p[0]) < (z[0] + w[0]) / 2 + 4 && Math.abs(q[1] - p[1]) < (z[1] + w[1]) / 2 + 4 && labGap(R.get(k), p, R.get(o), q) < 4) return false; }
+    return dna.every(q => labClear(R.get(k), p, q, 8));
   };
   const W = DP.W;
   for (let round = 0; round < 2; round++) for (const k of news) {
@@ -1169,15 +1174,14 @@ const NAME_GAP = 14;
 const SPREAD_WANT = 9, SPREAD_MAX = 12;
 function spreadNames(news, all) {
   const R = resByKey(), mv = new Set(news);
-  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => ({k, p: S.pos[k].slice(), p0: S.pos[k].slice(), sz: labelSize(R.get(k)), fixed: !mv.has(k)}));
+  const items = all.filter(k => S.pos[k] && R.get(k)).map(k => ({k, p: S.pos[k].slice(), p0: S.pos[k].slice(), sz: labSize(R.get(k), S.pos[k]), fixed: !mv.has(k)}));
   if (!items.some(a => !a.fixed)) return;
   const dna = [];
   D.nts.forEach((nt, i) => { if (!G.where[i]) return; const q = ['P', 'S', 'B'].map(part => part !== 'P' || nt.hasP ? ntPoint(i, part) : null);
     q.forEach(p => p && dna.push(p)); for (let j = 0; j < 2; j++) if (q[j] && q[j + 1]) dna.push([(q[j][0] + q[j + 1][0]) / 2, (q[j][1] + q[j + 1][1]) / 2]); });
   // the gap between two upright boxes (negative when they overlap)
-  const sep = (p, z, q, w) => Math.max(Math.abs(p[0] - q[0]) - (z[0] + w[0]) / 2, Math.abs(p[1] - q[1]) - (z[1] + w[1]) / 2);
-  const near = (a, p) => { let m = Infinity; for (const b of items) if (b !== a && Math.abs(b.p[0] - p[0]) < 200 && Math.abs(b.p[1] - p[1]) < 200) m = Math.min(m, sep(p, a.sz, b.p, b.sz)); return m; };
-  const dnaOk = (a, p) => dna.every(q => Math.abs(q[0] - p[0]) >= a.sz[0] / 2 + 8 || Math.abs(q[1] - p[1]) >= a.sz[1] / 2 + 8);
+  const near = (a, p) => { let m = Infinity; for (const b of items) if (b !== a && Math.abs(b.p[0] - p[0]) < 200 && Math.abs(b.p[1] - p[1]) < 200) m = Math.min(m, labGap(R.get(a.k), p, R.get(b.k), b.p)); return m; };
+  const dnaOk = (a, p) => dna.every(q => labClear(R.get(a.k), p, q, 8));
   const dirs = []; for (let k = 0; k < 8; k++) dirs.push([Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
   for (let it = 0; it < 4; it++) for (const a of items) {
     if (a.fixed) continue;
@@ -1240,7 +1244,13 @@ function pentagon(cx, cy, r, up) {
   return pts.join(' ');
 }
 let lineIndex = new Map(), root = null;
-function lineEnds(p, sz, T, rad, off) {
+// ang: the name's turn in degrees (labAng); the line is clipped at the turned box
+function lineEnds(p, sz, T, rad, off, ang) {
+  if (ang) {
+    const a = ang * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), to = (q, k) => { const dx = q[0] - p[0], dy = q[1] - p[1]; return [p[0] + c * dx + k * s * dy, p[1] - k * s * dx + c * dy]; };
+    const e = lineEnds(p, sz, to(T, 1), rad, off), A = to([e[0], e[1]], -1), B = to([e[2], e[3]], -1);
+    return [A[0], A[1], B[0], B[1]];
+  }
   const [cx, cy] = p, hw = sz[0] / 2 + 1.5, hh = sz[1] / 2 + 1.5;
   let dx = T[0] - cx, dy = T[1] - cy; const len = Math.hypot(dx, dy) || 1, ux = dx / len, uy = dy / len;
   const s = Math.min(Math.abs(dx) > 1e-6 ? hw / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? hh / Math.abs(dy) : Infinity, 1);
@@ -1293,14 +1303,14 @@ function drawLadder() {
     const types = [...m.keys()].sort((a, b) => TORDER.indexOf(a) - TORDER.indexOf(b));
     types.forEach((t, i) => {
       const off = (i - (types.length - 1) / 2) * 3;
-      contactLine(typeGroup(gLines, t), rk, +n, part, t, m.get(t), np => lineEnds(np, sz, targetEnd(T, part, g, np), 0, off));
+      contactLine(typeGroup(gLines, t), rk, +n, part, t, m.get(t), np => lineEnds(np, sz, targetEnd(T, part, g, np), 0, off, labAng(np)));
     });
   }
   // residue labels
   const shownRes = [...new Set(csP.map(c => c.r))];
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
-    const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, gLab);
+    const la = labAng([x, y]), g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` + (la ? ` rotate(${la.toFixed(1)})` : ''), 'data-drag': k}, gLab);
     if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: S.opt.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
     tags(t, r, S.opt.font);
@@ -1308,7 +1318,7 @@ function drawLadder() {
   }
   // protein – metal bridges, from label edge to label edge
   for (const b of br) bridgeLine(typeGroup(gLines, 'metal'), b, () => {
-    const pr = S.pos[b.r], pm = S.pos[b.m], e1 = lineEnds(pr, labelSize(R.get(b.r)), pm, 0, 0), e2 = lineEnds(pm, labelSize(R.get(b.m)), pr, 0, 0);
+    const pr = S.pos[b.r], pm = S.pos[b.m], e1 = lineEnds(pr, labelSize(R.get(b.r)), pm, 0, 0, labAng(pr)), e2 = lineEnds(pm, labelSize(R.get(b.m)), pr, 0, 0, labAng(pm));
     return [e1[0], e1[1], e2[0], e2[1]];
   });
   // the centre line between −1 and +1, across the helix
@@ -1616,12 +1626,65 @@ function textW(r) {
   return measure(resText(r), f, true) + tagW(r, f, true);
 }
 // extent of a residue (symbol and name) along and across the helix
-function dpExt(r) {
+/* Residue names on a helix turned on the page (a bend, or a helix of several set across): with S.opt.nameTurn 'arm'
+   they turn with it (in both name styles); with 'page' (the default) they stay level on the page, and a text name on an
+   arm turned about a quarter turn is laid out as in the other map (vertical ↔ horizontal) */
+const pageNames = () => S.opt.nameTurn !== 'arm';
+/* The angle of the names in the horizontal map (flat | diag | up), shared by every name style once chosen (nameRot);
+   until then text names keep the old setting (rot, slanted by default) and boxed ones stay flat */
+const nRot = () => vert() ? 'flat' : S.opt.nameRot || (isLad() ? 'flat' : S.opt.rot || 'diag');
+const rotDeg = () => nRot() === 'up' ? -90 : nRot() === 'diag' ? -45 : 0;
+const onLink = u => !!(G.segs && (G.segs[armAt(u)] || {}).link);
+function pageVert(p) {
+  if (!G || !G.bendPlan || !G.bendPlan.length) return vert();
+  const [u, v] = UV(p); if (onLink(u)) return vert();
+  return vert() !== (Math.abs(Math.round(turnAt(u, v) / 90)) % 2 === 1);
+}
+// the page direction away from the strand at p: its sign across the name (x when names stand as in the vertical map)
+function outNeg(p, eV) {
+  const [u, v] = UV(p), sg = v < 0 ? -1 : 1;
+  if (onLink(u) || !G.bendPlan || !G.bendPlan.length) return v < 0;
+  const q = XY(u, v + sg); return eV ? q[0] - p[0] < 0 : q[1] - p[1] < 0;
+}
+// the turn of a boxed name (degrees, kept between −90° and 90° so it never reads upside down); 0 when names stay level
+function labAng(p) {
+  if (!isLad() || !p) return 0;
+  let d = rotDeg();
+  if (!pageNames() && G && G.bendPlan && G.bendPlan.length) { const [u, v] = UV(p); if (!onLink(u)) d += turnAt(u, v); }
+  d = ((d + 540) % 360) - 180; if (d > 90) d -= 180; if (d <= -90.5) d += 180; return Math.abs(d) < 0.5 ? 0 : d;
+}
+// a name's box on the page about its place p, as [x0, y0, x1, y1] offsets (turned boxes as their upright bounds)
+function labBox(r, p) {
+  if (isDp()) return nameBox(r, p);
+  const z = labelSize(r), a = labAng(p) * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), w = z[0] * c + z[1] * s, h = z[0] * s + z[1] * c;
+  return [-w / 2, -h / 2, w / 2, h / 2];
+}
+const labSize = (r, p) => { const b = labBox(r, p); return [b[2] - b[0], b[3] - b[1]]; };
+// the gap between two names (negative when they overlap): two names turned alike are compared in their own frame,
+// otherwise by their bounds on the page
+function labGap(r1, p1, r2, p2) {
+  const a = labAng(p1), b = labAng(p2);
+  if (a && Math.abs(a - b) < 1) {
+    const z = labelSize(r1), w = labelSize(r2), t = -a * Math.PI / 180, dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+    return Math.max(Math.abs(Math.cos(t) * dx - Math.sin(t) * dy) - (z[0] + w[0]) / 2, Math.abs(Math.sin(t) * dx + Math.cos(t) * dy) - (z[1] + w[1]) / 2);
+  }
+  const z = labSize(r1, p1), w = labSize(r2, p2);
+  return Math.max(Math.abs(p2[0] - p1[0]) - (z[0] + w[0]) / 2, Math.abs(p2[1] - p1[1]) - (z[1] + w[1]) / 2);
+}
+// is the point q at least m clear of name r standing at p? (a turned name is checked in its own frame, as its bounds
+// on the page would keep it needlessly far from the strands)
+function labClear(r, p, q, m) {
+  const a = labAng(p);
+  if (!a) { const z = labSize(r, p); return Math.abs(q[0] - p[0]) >= z[0] / 2 + m || Math.abs(q[1] - p[1]) >= z[1] / 2 + m; }
+  const z = labelSize(r), t = -a * Math.PI / 180, dx = q[0] - p[0], dy = q[1] - p[1];
+  return Math.abs(Math.cos(t) * dx - Math.sin(t) * dy) >= z[0] / 2 + m || Math.abs(Math.sin(t) * dx + Math.cos(t) * dy) >= z[1] / 2 + m;
+}
+function dpExt(r, eV = vert()) {
   const R0 = symR(), sym = useSym(), tw = S.opt.resLab ? textW(r) : 0, f = S.opt.font;
   // names stand upright in the vertical map; in the horizontal one they are slanted (the default) or on end, so they
   // pack side by side like the vertical columns. Slanted names need √2 × their height between them along the helix.
-  if (!vert() && S.opt.rot === 'diag') return {along: Math.max(sym ? 2 * R0 : 0, tw ? (f + 1) * Math.SQRT2 : 0), across: (sym ? 2 * R0 + 3 : 0) + (tw + f) * Math.SQRT1_2};
-  return vert() || S.opt.rot === 'up' ? {along: Math.max(sym ? 2 * R0 : 0, tw ? f + 1 : 0), across: (sym ? 2 * R0 + 3 : 0) + tw}
+  if (!eV && nRot() === 'diag') return {along: Math.max(sym ? 2 * R0 : 0, tw ? (f + 1) * Math.SQRT2 : 0), across: (sym ? 2 * R0 + 3 : 0) + (tw + f) * Math.SQRT1_2};
+  return eV || nRot() === 'up' ? {along: Math.max(sym ? 2 * R0 : 0, tw ? f + 1 : 0), across: (sym ? 2 * R0 + 3 : 0) + tw}
     : {along: Math.max(sym ? 2 * R0 : 0, tw), across: (sym ? 2 * R0 + 2 : 0) + (tw ? f : 0)};
 }
 const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14);
@@ -1658,11 +1721,11 @@ function cornerLim(side, u, dist, half) {
 // runs from the symbol away from the strand it stands by (turned round with an arm turned round; on a linker's arm
 // it is not turned). Slanted names get the slot they take along the helix
 function nameBox(r, p) {
-  const e = dpExt(r), [u, v] = UV(p), sg = v < 0 ? -1 : 1, R0 = useSym() ? symR() : 0, h = e.along / 2;
+  const eV = pageNames() ? pageVert(p) : vert(), e = dpExt(r, eV), [u, v] = UV(p), sg = v < 0 ? -1 : 1, R0 = useSym() ? symR() : 0, h = e.along / 2;
   const lk = G.segs && (G.segs[armAt(u)] || {}).link, q = XY(u, v + sg), out = lk ? (vert() ? [sg, 0] : [0, sg]) : [Math.sign(Math.round((q[0] - p[0]) * 100)), Math.sign(Math.round((q[1] - p[1]) * 100))];
-  if (vert()) { const sx = out[0] || sg; return sx > 0 ? [-R0, -h, e.across - R0, h] : [R0 - e.across, -h, R0, h]; }
+  if (eV) { const sx = out[0] || sg; return sx > 0 ? [-R0, -h, e.across - R0, h] : [R0 - e.across, -h, R0, h]; }
   const sy = out[1] || sg;
-  if (S.opt.rot === 'diag') { const c = e.across / 2; return [-sy * c - h, sy * c - c, -sy * c + h, sy * c + c]; }
+  if (nRot() === 'diag') { const c = e.across / 2; return [-sy * c - h, sy * c - c, -sy * c + h, sy * c + c]; }
   return sy > 0 ? [-h, -R0, h, e.across - R0] : [-h, R0 - e.across, h, R0];
 }
 // tidy helices: the names of neighbouring linker nucleotides and helices are packed apart, so they are moved off
@@ -1722,7 +1785,7 @@ function outsideNames(keys, by) {
     const boxOf = (it, sd) => {
       const r0 = R.get(it.k), probe = [a[0] + d[0] * it.t + sd.ns[0] * (sd.out + 30), a[1] + d[1] * it.t + sd.ns[1] * (sd.out + 30)], pp = XY0(...probe);
       // the name's box where it will stand (in the graph views it runs away from its strand, as drawDp draws it)
-      let o; if (isDp()) o = nameBox(r0, pp); else { const z = labelSize(r0); o = [-z[0] / 2, -z[1] / 2, z[0] / 2, z[1] / 2]; }
+      const o = labBox(r0, pp);
       const cs = [[o[0], o[1]], [o[2], o[1]], [o[0], o[3]], [o[2], o[3]]].map(q => sw(q));
       const al = cs.map(q => q[0] * d[0] + q[1] * d[1]), ac = cs.map(q => q[0] * sd.ns[0] + q[1] * sd.ns[1]);
       return {k: it.k, ideal: it.t, size: Math.max(...al) - Math.min(...al) + 4, aMid: (Math.max(...al) + Math.min(...al)) / 2, c0: Math.min(...ac), c1: Math.max(...ac)};
@@ -1754,13 +1817,15 @@ function autoPlaceDp(cs, keep) {
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
   const items = [], v0 = dpBase(), R0 = symR(), sym = useSym(), inset = sym ? R0 : 0;
   let step = 0;
+  // names level on the page stand on a turned arm as in the other map
+  const eVat = p => pageNames() ? pageVert(p) : vert();
   for (let [k, list] of by) {
-    const ext = dpExt(R.get(k)); step = Math.max(step, ext.across + 12);
-    if (keep && S.pos[k]) continue;
+    if (keep && S.pos[k]) { step = Math.max(step, dpExt(R.get(k), eVat(S.pos[k])).across + 12); continue; }
     list = segMain(list);
     const u = unbent(() => list.reduce((a, c) => a + UV(dpPoint(c.n, c.part, c.g))[0], 0) / list.length);
-    const nTop = list.filter(c => G.where[c.n].row === 0).length;
-    items.push({k, ideal: u, side: nTop * 2 >= list.length ? 0 : 1, ext, w: list.filter(c => c.t !== 'cont').length * 10 + list.length});
+    const nTop = list.filter(c => G.where[c.n].row === 0).length, side = nTop * 2 >= list.length ? 0 : 1;
+    const ext = dpExt(R.get(k), eVat(XY(u, (side ? 1 : -1) * v0))); step = Math.max(step, ext.across + 12);
+    items.push({k, ideal: u, side, ext, w: list.filter(c => c.t !== 'cont').length * 10 + list.length});
   }
   if (S.opt.place === 'column') {
     // one column (or a few, when there are many residues) on each side, in the order of what they touch
@@ -1776,7 +1841,7 @@ function autoPlaceDp(cs, keep) {
     for (const grp of groups) for (const side of [0, 1]) {
       const list = items.filter(it => it.side === side && (!grp || it.grp === grp)).sort((a, b) => a.ideal - b.ideal);
       if (!list.length) continue;
-      list.forEach(it => { it.size = it.ext.along + (vert() || S.opt.rot !== 'flat' ? 3 : 10); });
+      list.forEach(it => { it.size = it.ext.along + (vert() || nRot() !== 'flat' ? 3 : 10); });
       // the number of columns: chosen, or as many as the names need to stay near what they touch
       const sp = grp ? grp.hi - grp.lo : span;
       const total = list.reduce((a, it) => a + it.size, 0), lanes = (!grp && +S.opt.lanes) || Math.max(1, Math.ceil(total / (sp * (grp ? 0.95 : 1.6))));
@@ -1797,7 +1862,7 @@ function autoPlaceDp(cs, keep) {
   const levels = [[], []], gap = 4;
   if (keep) for (const [k, p] of Object.entries(S.pos)) {
     if (!by.has(k) || !R.get(k)) continue;
-    const [u, v] = UV(p), ext = dpExt(R.get(k)), side = v < 0 ? 0 : 1;
+    const [u, v] = UV(p), ext = dpExt(R.get(k), eVat(p)), side = v < 0 ? 0 : 1;
     const lv = Math.max(0, Math.round((Math.abs(v) - v0 - inset) / step));
     (levels[side][lv] ||= []).push([u - ext.along / 2, u + ext.along / 2]);
   }
@@ -2078,13 +2143,14 @@ function drawDp() {
       // horizontal map, names slanted or on end so they read upwards; above the DNA a name starts at the line,
       // below it ends there
       // on an arm turned by a bend the name turns with it, and is turned round where it would read upside down
-      let rot = !vert() && S.opt.rot !== 'flat', deg = rot ? (S.opt.rot === 'up' ? -90 : -45) : 0, flip = false;
-      if (G.bendPlan && G.bendPlan.length) { const uv = UV([x, y]), lk = G.segs && (G.segs[armAt(uv[0])] || {}).link, tu = lk ? 0 : turnAt(...uv); if (Math.abs(tu) > 0.5) { deg += tu; rot = true; }
+      const pm = pageNames(), eV = pm ? pageVert([x, y]) : vert();
+      let rot = !eV && nRot() !== 'flat', deg = rot ? (nRot() === 'up' ? -90 : -45) : 0, flip = false;
+      if (!pm && G.bendPlan && G.bendPlan.length) { const uv = UV([x, y]), lk = G.segs && (G.segs[armAt(uv[0])] || {}).link, tu = lk ? 0 : turnAt(...uv); if (Math.abs(tu) > 0.5) { deg += tu; rot = true; }
         deg = ((deg + 540) % 360) - 180; if (deg > 90.5 || deg < -90.5) { deg = ((deg + 360) % 360) - 180; flip = true; } }
       const tg = rot ? el('g', {transform: `rotate(${deg.toFixed(1)})`}, g) : g;
-      const sw = (a, b) => flip ? b : a, side = v < 0;
-      const at = vert() ? {x: sw(side ? -d : d, side ? d : -d), y: f * 0.36, 'text-anchor': sw(side ? 'end' : 'start', side ? 'start' : 'end')}
-        : S.opt.rot !== 'flat' ? {x: sw(side ? d : -d, side ? -d : d), y: f * 0.36, 'text-anchor': sw(side ? 'start' : 'end', side ? 'end' : 'start')}
+      const sw = (a, b) => flip ? b : a, side = pm ? outNeg([x, y], eV) : v < 0;
+      const at = eV ? {x: sw(side ? -d : d, side ? d : -d), y: f * 0.36, 'text-anchor': sw(side ? 'end' : 'start', side ? 'start' : 'end')}
+        : nRot() !== 'flat' ? {x: sw(side ? d : -d, side ? -d : d), y: f * 0.36, 'text-anchor': sw(side ? 'start' : 'end', side ? 'end' : 'start')}
         : {x: 0, y: sw(side ? -d - 1 : d + f * 0.78, side ? d + f * 0.78 : -d - 1), 'text-anchor': 'middle'};
       // secondary-structure colours are too light for text; the symbol carries them
       // a white copy behind the name keeps it readable where lines pass (a separate element rather than paint-order,
@@ -3541,7 +3607,8 @@ window.addEventListener('pointermove', e => {
   for (const q of drag.keys) {
     const st = drag.starts[q], qp = [st[0] + dx, st[1] + dy]; S.pos[q] = qp;
     const gq = q === drag.k ? drag.g : document.querySelector(`#map [data-drag="${CSS.escape(q)}"]`);
-    if (gq) gq.setAttribute('transform', `translate(${qp[0].toFixed(1)},${qp[1].toFixed(1)})`);
+    // a name turned with its arm keeps its turn while dragged (draw() sets it anew at the drop)
+    if (gq) { const rt = (gq.getAttribute('transform') || '').match(/ rotate\([^)]*\)$/); gq.setAttribute('transform', `translate(${qp[0].toFixed(1)},${qp[1].toFixed(1)})` + (rt ? rt[0] : '')); }
     for (const upd of lineIndex.get(q) || []) upd(qp);
   }
 });
@@ -3682,9 +3749,9 @@ function panel() {
   // how the nucleic acid is laid out shapes the whole figure, so it sits in the Figure tab
   const naLay = isLig() || isPP() ? '' : `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
-    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><label><input type="checkbox" id="oMulti"${G.segs ? ' checked' : ''}> ${L(`らせんごとに分けて 1 枚に（${G.nHel} 本）`, `One ladder per helix (${G.nHel})`)}</label></div>
-    <div class="small">${G.segs ? L(`オン：見つかった ${G.nHel} 本のらせん（別の鎖どうしの対も、1 本の鎖が折り返すヘアピンも）をそれぞれ短いはしごにし、間の 1 本鎖を線でつなぎます。ヘアピン、R ループ、crRNA と標的、3 方向の接合などに。`, `On: each of the ${G.nHel} helices found (pairs between strands and hairpins within one strand alike) is its own short ladder, joined by the single-stranded parts. For hairpins, R-loops, crRNA with its target, junctions.`)
-      : L('オフ：2 本の鎖の二本鎖を 1 つだけ、長いはしごにします。ほかの対（別の鎖との対や、同じ鎖のヘアピン）は対のない 1 本鎖として描かれます。ふつうの二本鎖 DNA ならこちら。', 'Off: one duplex of two strands, as one long ladder. Other pairs (with another strand, or a hairpin within one strand) are drawn as unpaired single strands. Best for a plain DNA duplex.')}</div>` : ''}
+    ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><span class="l">${L('はしごの数', 'Ladders')}</span><select id="oMulti"><option value="one"${G.segs ? '' : ' selected'}>${L('1 本', 'One')}</option><option value="multi"${G.segs ? ' selected' : ''}>${L(`らせんごと（${G.nHel} 本）`, `One per helix (${G.nHel})`)}</option></select></div>
+    <div class="small">${o.multi == null ? L(`最初は構造から自動で選んでいます（1 本の鎖が自分と対を作る・鎖の対が輪になる構造ではらせんごと、ほかは 1 本）。`, 'Chosen from the structure at first (one per helix when a strand pairs with itself or the strands pair in a ring, otherwise one). ') : ''}${G.segs ? L(`らせんごと：見つかった ${G.nHel} 本のらせん（別の鎖どうしの対も、1 本の鎖が折り返すヘアピンも）をそれぞれ短いはしごにし、間の 1 本鎖を線でつなぎます。ヘアピン、R ループ、crRNA と標的、3 方向の接合などに。`, `One per helix: each of the ${G.nHel} helices found (pairs between strands and hairpins within one strand alike) is its own short ladder, joined by the single-stranded parts. For hairpins, R-loops, crRNA with its target, junctions.`)
+      : L('1 本：2 本の鎖の二本鎖を 1 つだけ、長いはしごにします。ほかの対（別の鎖との対や、同じ鎖のヘアピン）は対のない 1 本鎖として描かれます。ふつうの二本鎖 DNA ならこちら。', 'One: one duplex of two strands, as one long ladder. Other pairs (with another strand, or a hairpin within one strand) are drawn as unpaired single strands. Best for a plain DNA duplex.')}</div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
@@ -3708,7 +3775,8 @@ function panel() {
     ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（「この図について」の「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、または折れの先を横に平行にずらして描きます。折れる向きは構造に合わせます。角度や位置は図の取っ手（↻・✥）をドラッグして決めます（Shift で 15° ごと）', 'Where the duplex bends at a nick or gap (the duplex bend in "About this figure"), the drawn duplex follows: by the angle in the structure, or with the arm beyond set aside in parallel; towards the side the structure bends to. Set the angle or place by dragging the handles (↻, ✥) on the figure (Shift: 15° steps)')}"><span class="l">${L('二本鎖の折れ', 'Duplex bend')}</span><select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ...(o.bend && o.bendMode === 'right' ? [['right', L('直角に折る', 'bent at a right angle')]] : []), ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${o.bend && (o.bendMode || 'struct') === 'struct' && o.bendAng > 0 ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${naLay}
     ${isDp() && o.place === 'column' ? `<div class="r" title="${L('残基が多いときは 2 列・3 列に互い違いに並べると、触れている所の近くに置けます。自動は、残基名が鎖の長さに収まるように列を増やします', 'With many residues, two or three staggered columns keep each near what it touches. Auto adds columns when the names do not fit along the strands')}"><span class="l">${L('列の数', 'Columns')}</span><select id="oLanes">${[[0, L('自動', 'Auto')], [1, '1'], [2, '2'], [3, '3']].map(([v, n]) => `<option value="${v}"${v === (+o.lanes || 0) ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
-    ${isDp() && o.kind === 'dpH' ? `<div class="r"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot"><option value="diag"${o.rot === 'diag' ? ' selected' : ''}>${L('斜め 45°', 'Slanted 45°')}</option><option value="up"${o.rot === 'up' ? ' selected' : ''}>${L('縦（90°）', 'On end (90°)')}</option><option value="flat"${o.rot === 'flat' ? ' selected' : ''}>${L('横（水平）', 'Flat')}</option></select></div>` : ''}
+    ${(isDp() || isLad()) && !vert() ? `<div class="r" title="${L('横向きの図での残基名の角度。文字だけ・枠あり・塗りだけで共通です', 'The angle of the names in the horizontal map, the same for text, boxed and tinted names')}"><span class="l">${L('残基名の向き', 'Name angle')}</span><select id="oRot">${[['flat', L('横（水平）', 'Flat')], ['diag', L('斜め 45°', 'Slanted 45°')], ['up', L('縦（90°）', 'On end (90°)')]].map(([v, n]) => `<option value="${v}"${nRot() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>` : ''}
+    ${(isDp() || isLad()) && (G.segs || o.bend) ? `<div class="r" title="${L('折れたらせんや、横向きに置いたらせんの残基名を、ページに対して水平のままにするか、らせんと一緒に回すか。文字だけ・枠あり・塗りだけのどれでも同じに働きます', 'Names by a bent helix or one set across: level on the page, or turned with the helix. Works the same for text, boxed and tinted names')}"><span class="l">${L('回ったらせんの名前', 'Names on turned helices')}</span><select id="oNameTurn"><option value="page"${o.nameTurn !== 'arm' ? ' selected' : ''}>${L('水平のまま', 'Level')}</option><option value="arm"${o.nameTurn === 'arm' ? ' selected' : ''}>${L('らせんと一緒に回す', 'Turned with the helix')}</option></select></div>` : ''}
     ${isAx() ? `<div class="r"><span class="l">${L('Chain の向き', 'Chain direction')}</span><select id="oSubSt" title="${L('Chain（ドメイン色分けならドメイン）ごとに、向きを線で、または覆っている範囲を扇形で示します', 'Marks each chain (or domain, when coloured by domain) with a line for its direction or a sector for the range it covers')}"><option value="line"${subStyle() === 'line' ? ' selected' : ''}>${L('線（平均の向き）', 'Line (mean direction)')}</option><option value="fan"${subStyle() === 'fan' ? ' selected' : ''}>${L('扇形（覆う範囲）', 'Sector (range covered)')}</option><option value="none"${subStyle() === 'none' ? ' selected' : ''}>${L('なし', 'None')}</option></select></div>
     <div class="small">${L('線：描いている残基の角度を接触の数で重み付けした円周上の平均の向き（軸からの距離は使いません）。扇形：描いている残基をすべて含む、いちばん狭い角度の範囲。図の説明文の下書きにもこの定義が入ります。', 'Line: the circular mean of the angles of the residues drawn, weighted by their number of contacts (the distance from the axis is not used). Sector: the narrowest angular range holding every residue drawn. The draft legend states the same.')}</div>
     <div class="r"><span class="l">${L('半径', 'Radius')}</span><select id="oAxR"><option value="part"${o.axR === 'part' ? ' selected' : ''}>${L('触れている部分（主溝・副溝・骨格）', 'Part touched (grooves, backbone)')}</option><option value="dist"${o.axR === 'dist' ? ' selected' : ''}>${L('軸からの距離（Å）', 'Distance from the axis (Å)')}</option></select></div>
@@ -3890,11 +3958,12 @@ $('#side').addEventListener('change', e => {
     case 'oAxDir': o.axDir = t.value; relayout(); return redraw();
     case 'oAxFmt': o.axFmt = t.value; return redraw();
     case 'oAxLab': o.axLab = t.value; relayout(); return redraw();
-    case 'oRot': o.rot = t.value; relayout(); return redraw();
+    case 'oRot': o.nameRot = t.value; relayoutUnrolled(); return redraw();
+    case 'oNameTurn': o.nameTurn = t.value; relayoutUnrolled(); return redraw();
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
-    case 'oMulti': if (!switchLook(() => { o.multi = t.checked; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
+    case 'oMulti': if (!switchLook(() => { o.multi = t.value === 'multi'; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oLinkOut': o.linkOut = t.value === 'off' ? false : t.value; delete (S.segPick || {})[o.kind]; relayout(); return redraw();
     case 'oSegOpt': if (!switchLook(() => { o.segOpt = t.checked; })) { delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
     case 'oSegSide': if (!switchLook(() => { o.segSide = t.value; })) { delete (S.segAdj || {})[o.kind]; delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();

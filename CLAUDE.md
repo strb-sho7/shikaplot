@@ -72,7 +72,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
   `kindDir`) and the name style `#oNameSty` text | box | fill (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
   with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates and `spreadNames` moves
-  names laid out now up to `SPREAD_MAX` apart where there is room; before that `untangle` tries places within about a
+  names laid out now up to `SPREAD_MAX` apart where there is room; name angles: `nRot()` (flat | diag | up, `S.opt.nameRot` shared by all
+  styles, else text keeps `rot` and boxes are flat; flat in the vertical map), `S.opt.nameTurn` page (default) | arm: names on turned
+  arms stay level (text laid out as in the other map where the arm is about a quarter turn: `pageVert`, `outNeg`, `dpExt(r, eV)`) or turn
+  with the arm (boxes: `labAng`, drawn with rotate, clipped by `lineEnds(…, ang)`, kept apart in their own frame by `labGap`/`labClear`;
+  `labBox`/`labSize` give page bounds); the ladders choice `#oMulti` is a select one | multi (buttons); before that `untangle` tries places within about a
   nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
   `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
