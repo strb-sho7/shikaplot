@@ -46,7 +46,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
   atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
   ({m: metal key, r: protein residue key, d, ra, ma}) are the protein residues coordinating them (`bridges`, `withBridges`,
-  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`).
+  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`; in the unrolled maps as a ball with the element, `ionBall(r)` (`S.opt.ionBall`, default on, `#oIonBall`), `ionR()` (size slider `sz.I`), `ionDraw`: `labelSize` and `dpExt` give the ball's size so the layouts treat it as a name).
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
   group) instead of `n`/`part`. With several residues (a bonded group, or ligands and ions added to draw with it)

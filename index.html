@@ -993,6 +993,17 @@ function resText(r) {
   const base = r.kind === 'lig' ? r.rn + r.rs : (S.opt.fmt === '3' ? THREE(r.rn) : r.one) + r.rs + r.ic;
   return base;
 }
+/* in the nucleic-acid maps an ion can be drawn as a ball with its element, like the water dots, rather than as a
+   name: it then reads as part of the site rather than as one more residue. Its size has a slider of its own (sz.I) */
+const ionBall = r => S.opt.ionBall !== false && (isDp() || isLad()) && !!ionOf(r);
+const ionR = () => S.opt.font * 0.75 * ((S.opt.sz && S.opt.sz.I) || 1);
+function ionDraw(g, r, cx = 0, cy = 0) {
+  const R0 = ionR(), ion = ionOf(r), col = labCol(r);
+  el('circle', {cx, cy, r: R0, fill: col, stroke: '#fff', 'stroke-width': 1, class: 'ion-ball'}, g);
+  const t = ion[0] + ion.slice(1).toLowerCase(), f = Math.min(R0 * 1.05, 2 * R0 * 0.85 / Math.max(1, t.length * 0.6));
+  el('text', {x: cx, y: cy + f * 0.36, 'font-size': f.toFixed(1), 'text-anchor': 'middle', fill: '#fff', 'font-weight': 'bold'}, g, t);
+  el('title', {}, g, `${resText(r)} (${r.ch}:${r.rn}${r.rs}${r.ic}) — ${L('ドラッグで移動', 'drag to move')}`);
+}
 // the colour of a residue's label: its chain's, or the metal colour for an ion
 const labCol = r => ionOf(r) ? S.opt.types.metal.c : chainColor(r.ch);
 /* protein – metal – nucleic acid bridges (ShikaMol's mlinks): the residues coordinating a metal that is in the map,
@@ -1040,6 +1051,7 @@ const boxed = () => S.opt.style === 'box' || S.opt.style === 'fill';
 // text widths are measured once per name and settings (the layout asks for them many times)
 const LAB_W = new WeakMap();
 function labelSize(r) {
+  if (ionBall(r)) { const d = 2 * ionR(); return [d, d]; }
   const f = S.opt.font, t = resText(r), key = `${t}|${f}|${S.opt.chainTag}|${S.opt.sseTag}|${S.opt.fmt}`, c = LAB_W.get(r);
   let w = c && c.key === key ? c.w : null;
   if (w == null) { w = measure(t, f, false) + tagW(r, f, false); LAB_W.set(r, {key, w}); }
@@ -1371,6 +1383,7 @@ function drawLadder() {
   const shownRes = [...new Set(csP.map(c => c.r))];
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
+    if (ionBall(r)) { ionDraw(el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k, class: 'ion'}, gLab), r); continue; }
     const la = labAng([x, y]), g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` + (la ? ` rotate(${la.toFixed(1)})` : ''), 'data-drag': k}, gLab);
     if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: S.opt.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
@@ -1786,6 +1799,7 @@ function labClear(r, p, q, m) {
   return Math.abs(Math.cos(t) * dx - Math.sin(t) * dy) >= z[0] / 2 + m || Math.abs(Math.sin(t) * dx + Math.cos(t) * dy) >= z[1] / 2 + m;
 }
 function dpExt(r, eV = vert()) {
+  if (ionBall(r)) { const d = 2 * ionR(); return {along: d, across: d}; }
   const R0 = symR(), sym = useSym(), tw = S.opt.resLab ? textW(r) : 0, f = S.opt.font;
   // names stand upright in the vertical map; in the horizontal one they are slanted (the default) or on end, so they
   // pack side by side like the vertical columns. Slanted names need √2 × their height between them along the helix.
@@ -2270,6 +2284,8 @@ function drawDp() {
     const r = R.get(k), [x, y] = S.pos[k], col = resColor(r);
     if (!chG.has(r.ch)) chG.set(r.ch, el('g', {id: `residues-chain-${chainName(r.ch)}`}, gRes));
     const g = el('g', {id: `res-${r.ch}-${r.rn}${r.rs}${r.ic}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, chG.get(r.ch));
+    // a graph-view name starts at its point and runs away from the DNA: the ball sits just beyond the point likewise
+    if (ionBall(r)) { const [u, v] = UV([x, y]), q = XY(u, v + (v < 0 ? -1 : 1) * ionR()); ionDraw(g, r, q[0] - x, q[1] - y); continue; }
     if (sym) symbol(g, resSS(r), R0, col);
     if (S.opt.resLab) {
       const v = UV([x, y])[1], f = S.opt.font, d = sym ? R0 + 3 : 1;
@@ -4104,7 +4120,9 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
-      ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>` : ''}
+      ${isDp() || isLad() ? `<label title="${L('イオンを名前の枠ではなく、元素を書いた玉で描きます（水と同じように）', 'Ions are drawn as a ball with the element (like the waters) rather than as a name')}"><input type="checkbox" id="oIonBall"${o.ionBall !== false ? ' checked' : ''}> ${L('玉で描く', 'As balls')}</label>` : ''}
+      ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>
+      ${(isDp() || isLad()) && o.ionBall !== false && o.ions !== false ? slider('I', L('イオンの玉', 'Ion balls'), L('イオンの玉の大きさ', 'Size of the ion balls')) : ''}` : ''}
     <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
     ${isPP() ? '' : `    <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>`}
     <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
@@ -4296,6 +4314,7 @@ $('#side').addEventListener('change', e => {
     case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLinesTop': o.linesTop = t.checked; return redraw();
     case 'oIons': o.ions = t.checked; relayout(); return redraw();
+    case 'oIonBall': o.ionBall = t.checked; relayout(); panel(); return redraw();
     case 'oMBridge': o.mBridge = t.checked; relayout(); return redraw();
     case 'oDragChain': o.dragChain = t.checked; return saveLayout();
     // a palette replaces the colours picked one by one for those chains
