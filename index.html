@@ -680,8 +680,8 @@ function tidyPlace(st, force) {
 }
 // the line of each join: right-angle legs from the end of one helix to the start of the next, kept off the helices;
 // the linker nucleotides are put along it (their place, P[i] of a linker segment) and drawNA follows it (G.legs)
-// helix ends at most this many columns apart are joined straight (segRoutes)
-const STRAIGHT_MAX = 4;
+// helix ends at most this many columns apart may be joined straight (segRoutes)
+const STRAIGHT_MAX = 10;
 function segRoutes(P) {
   const segs = G.segs, W = DP.W, E = vPho() + DP.pr, links = segLinks();
   G.legs = new Map(); G.routes = []; G.routeInfo = [];
@@ -725,13 +725,21 @@ function segRoutes(P) {
     }
     // a join reshaped by hand keeps its legs (routeAdj): only where its ends are comes from the helices
     const key = `${l.x}>${l.y}`, ra = routeAdjOf()[key] || {};
-    // Two helix ends close together are joined by one straight line where the right-angled line would be a run of
-    // tiny steps (a clean right-angled line stays). Only where nothing is in the way and the line leaves each helix outwards (or sideways);
+    // Two helix ends are joined by one straight line where the right-angled line would be fiddly: a tiny step or
+    // three corners or more (helices turned by hand). A clean right-angled line stays, and so does one going round
+    // what lies between. Only where nothing is in the way and the line leaves each helix outwards (or sideways);
     // ends further apart keep the right-angled line round what lies between
-    const dAB = [B[0] - A[0], B[1] - A[1]], L = Math.hypot(...dAB), out = (d, s) => { const n = Math.hypot(...d) || 1; return s * (dAB[0] * d[0] + dAB[1] * d[1]) / n >= -0.2 * L; };
-    const cl = routeClean([A, ...best.pts, B]), fiddly = cl.length > 3 && cl.slice(1).some((q, k) => Math.hypot(q[0] - cl[k][0], q[1] - cl[k][1]) < 0.8 * W);
-    const near = !ra.q && fiddly && l.run.length <= 1 && L <= STRAIGHT_MAX * W && L >= (l.run.length ? 1.6 * W : 0) && out(dA, 1) && out(dB, 1) &&
-      !boxes.some(b => !own.includes(b.i) && segBox(A, B, b)) && !G.routes.some(r => r.slice(1).some((a, j) => segX(A, B, r[j], a)));
+    const dAB = [B[0] - A[0], B[1] - A[1]], L = Math.hypot(...dAB);
+    const cl = routeClean([A, ...best.pts, B]), fiddly = cl.length > 3 && (cl.length > 4 || cl.slice(1).some((q, k) => Math.hypot(q[0] - cl[k][0], q[1] - cl[k][1]) < 0.8 * W));
+    // the straight line is checked against each helix as drawn (turned helices' page boxes are far larger than they
+    // are): points along it may not fall inside any helix, its own two by a little less (it starts at their edge)
+    const inHelix = q => segs.some((g, i) => { if (g.link || !P[i]) return false;
+      const t = P[i], c = Math.cos(t.th), sn = Math.sin(t.th), dx = q[0] - t.x, dy = q[1] - t.y, u = t.u0 + dx * c + dy * sn, v = (-dx * sn + dy * c) * (t.m || 1);
+      const d = own.includes(i) ? -3 : 4, e = Math.max(E, g.loopV || 0) + d;
+      return u > g.c0 * W - W / 2 - d && u < Math.max(g.c1 * W + W / 2, g.loopU || 0) + d && Math.abs(v) < e; });
+    const clear = () => { const n = Math.max(4, Math.ceil(L / (W / 3))); for (let k = 1; k < n; k++) if (inHelix([A[0] + dAB[0] * k / n, A[1] + dAB[1] * k / n])) return false; return true; };
+    const near = !ra.q && fiddly && l.run.length <= 1 && L <= STRAIGHT_MAX * W && L >= (l.run.length ? 1.6 * W : 0) &&
+      !G.routes.some(r => r.slice(1).some((a, j) => segX(A, B, r[j], a))) && clear();
     const rp = near ? null : ra.q ? {o: ra.o, q: ra.q} : routeRep(best.pts), lg = near ? {legs: [], pts: []} : routeLegs(A1, B1, rp);
     // a straight join keeps two points on it, so the linker nucleotides sit between them as on a right-angled one
     const f = Math.min(0.25, W * 0.4 / (L || 1)), on = t => [A[0] + dAB[0] * t, A[1] + dAB[1] * t];
