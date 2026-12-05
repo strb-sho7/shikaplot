@@ -1071,11 +1071,13 @@ function autoPlace(cs, keep) {
   // the first row stands NAME_GAP clear of the phosphates (it was 26: names close to the strands read as theirs)
   const h0 = (S.opt.font + 7) / 2;
   // (beyond a base flipped out past the phosphates as well)
-  const g0 = NAME_GAP + (flipAny() ? vPho() - DP.off + DP.bv + 4 : 0);
+  // (the room beyond a base flipped out is added only near it: flipRoom in dOf)
+  const g0 = NAME_GAP * ((S.opt.sz && S.opt.sz.N) || 1);
   const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? g0 + w / 2 : g0 + h0, V ? g0 + h0 : g0 + w / 2); };
   // a row's names line up on the side nearest the strands (as text names do), not on the row's middle: boxes of
   // different widths then make a straight edge along the helix
-  const dOf = (it, A, n) => Y.bP + g0 + n * stepOf(A) + Math.min(across(it.size, A), 2 * (firstOf(A) - g0)) / 2;
+  const dOf = (it, A, n) => Y.bP + g0 + n * stepOf(A) + Math.min(across(it.size, A), 2 * (firstOf(A) - g0)) / 2
+    + flipRoom(it.side, it.u, along(it.size, A) / 2, n, stepOf(A));
   const items = [];
   for (let [k, list] of by) {
     if (keep && S.pos[k]) continue;
@@ -1783,7 +1785,19 @@ function dpExt(r, eV = vert()) {
 }
 // (a base flipped out beyond its strand reaches as far beyond the phosphates as it reached inside them: the names
 // make room for it)
-const dpBase = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14) + (flipAny() ? vPho() - DP.off + DP.bv + 4 : 0);
+const dpBase0 = () => vPho() + DP.pr + (S.opt.ntNum === 'out' ? 16 : 4) + (DP.gap || 14);
+const dpBase = () => dpBase0() + (flipAny() ? flipReach() : 0);
+// how far a base flipped out reaches beyond the phosphates
+const flipReach = () => vPho() - DP.off + DP.bv + 4;
+// extra room a name needs on its side at u (along the straight helix): only near a base flipped out on that side, and
+// only for rows not already beyond it (step = spacing of the rows), so names elsewhere stay close to the strands
+function flipRoom(side, u, half, n = 0, step = 0) {
+  if (!flipAny()) return 0;
+  const need = flipReach() - n * step; if (need <= 0) return 0;
+  for (const f of flipFound().keys()) { const w = G.where[f];
+    if (flipShown(f) && w.row === side && Math.abs(w.c * DP.W - u) < half + DP.W * 1.5) return need; }
+  return 0;
+}
 const flipAny = () => !!(G && G.where && S.opt.flipOut !== false && [...flipFound().keys()].some(flipShown));
 // non-overlapping places along a line, each as near its ideal place as the others allow
 // runs f on the straight helix: on the outside of a bend a page point may lie in reach of both arms, so places along
@@ -1912,7 +1926,7 @@ function dpUnclash(items, by) { outsideNames(items.map(it => it.k), by); if (G.s
 function autoPlaceDp(cs, keep) {
   const R = resByKey(), by = new Map();
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
-  const items = [], v0 = dpBase(), R0 = symR(), sym = useSym(), inset = sym ? R0 : 0;
+  const items = [], v0 = dpBase0(), R0 = symR(), sym = useSym(), inset = sym ? R0 : 0;
   let step = 0;
   // names level on the page stand on a turned arm as in the other map
   const eVat = p => pageNames() ? pageVert(p) : vert();
@@ -1945,10 +1959,9 @@ function autoPlaceDp(cs, keep) {
       const edge = vPho() + DP.pr;
       for (let l = 0; l < lanes; l++) {
         const lane = list.filter((it, i) => i % lanes === l);
-        lane.forEach(it => Object.assign(it, cornerLim(side, it.ideal, v0 + inset + l * step + it.ext.across - edge, it.size / 2)));
+        lane.forEach(it => { it.fr = flipRoom(side, it.ideal, it.size / 2, l, step); Object.assign(it, cornerLim(side, it.ideal, v0 + inset + l * step + it.fr + it.ext.across - edge, it.size / 2)); });
         pack1D(lane);
-        const v = v0 + l * step + inset;
-        lane.forEach(it => { S.pos[it.k] = XY(it.at, side === 0 ? -v : v); });
+        lane.forEach(it => { const v = v0 + l * step + inset + Math.max(it.fr, flipRoom(side, it.at, it.size / 2, l, step)); S.pos[it.k] = XY(it.at, side === 0 ? -v : v); });
       }
     }
     dpUnclash(items, by);
@@ -1968,7 +1981,7 @@ function autoPlaceDp(cs, keep) {
     const lv = levels[it.side], h = it.ext.along / 2 + gap;
     const free = (n, u) => !(lv[n] || []).some(([p, q]) => u - h < q && u + h > p);
     // a place in the corner of a bend moves out along its arm
-    const out = (n, u) => { const m = cornerLim(it.side, u, v0 + inset + n * step + it.ext.across - edge, h); return Math.min(Math.max(u, m.lo ?? -Infinity), m.hi ?? Infinity); };
+    const out = (n, u) => { const m = cornerLim(it.side, u, v0 + inset + n * step + flipRoom(it.side, u, h, n, step) + it.ext.across - edge, h); return Math.min(Math.max(u, m.lo ?? -Infinity), m.hi ?? Infinity); };
     let n = 0, u = it.ideal;
     for (;; n++) {
       const tries = [0];
@@ -1977,7 +1990,7 @@ function autoPlaceDp(cs, keep) {
       if (d !== undefined) { u = out(n, it.ideal + d); break; }
     }
     (lv[n] ||= []).push([u - h, u + h]);
-    const v = v0 + n * step + inset;
+    const v = v0 + n * step + inset + flipRoom(it.side, u, h, n, step);
     S.pos[it.k] = XY(u, it.side === 0 ? -v : v);
   }
   dpUnclash(items, by);
@@ -2010,7 +2023,7 @@ const line = (g, p, q, a) => el('line', {x1: p[0].toFixed(1), y1: p[1].toFixed(1
 function dpSizes() {
   const z = S.opt.sz || {}, kz = k => z[k] || 1;
   DP.bu = 9 * kz('B'); DP.bv = 12 * kz('B'); DP.sr = (S.opt.ntNum === 'sugar' ? 11 : 8) * kz('S'); DP.pr = 4 * kz('P'); DP.pd = 2 + DP.pr;
-  DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A'); DP.lk = S.opt.glyLink ? 8 * kz('A') : 0; DP.c5 = S.opt.c5 ? 0.8 * DP.sr : 0;
+  DP.off = DP.bv + 8 * kz('A'); DP.gap = 14 * kz('A') * kz('N'); DP.lk = S.opt.glyLink ? 8 * kz('A') : 0; DP.c5 = S.opt.c5 ? 0.8 * DP.sr : 0;
   DP.W = Math.max((S.opt.kind === 'ladder' ? 40 : S.opt.kind === 'ladderV' ? 34 : 30) * kz('W'), 2 * DP.bu + 3, 1.9 * DP.sr + 2, 2 * DP.pr + 3);
   if (G) G.loopT = loopPlan();
 }
@@ -3898,7 +3911,7 @@ function panel() {
   const sec = (title, body) => `<div class="sec"><div class="sh">${title}</div>${body}</div>`;
   const pal = (id, v, opts) => `<select id="${id}">${opts.map(([k, n]) => `<option value="${k}"${k === v ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
   const PALN = [['okabe', 'Okabe–Ito'], ['default', L('ShikaMol の標準', 'ShikaMol default')], ['pastel', L('パステル', 'Pastel')], ['gray', L('グレー', 'Grey')]];
-  const slider = (k, label, title) => { const v = (o.sz && o.sz[k]) || 1; return `<div class="r" title="${title}"><span class="l">${label}</span><input type="range" data-sz="${k}" min="0.5" max="2" step="0.05" value="${v}" style="flex:1"><span class="small" style="width:38px;text-align:right" data-szv="${k}">${Math.round(v * 100)}%</span></div>`; };
+  const slider = (k, label, title, min = 0.5) => { const v = (o.sz && o.sz[k]) || 1; return `<div class="r" title="${title}"><span class="l">${label}</span><input type="range" data-sz="${k}" min="${min}" max="2" step="0.05" value="${v}" style="flex:1"><span class="small" style="width:38px;text-align:right" data-szv="${k}">${Math.round(v * 100)}%</span></div>`; };
   const tabs = isPP() ? [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('残基', 'Residues')]] : isLig() ? [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('タンパク質', 'Protein')], ['lig', L('リガンド', 'Ligand')]]
     : [['fig', L('図', 'Figure')], ['ix', L('相互作用', 'Interactions')], ['prot', L('タンパク質', 'Protein')], ['nuc', L('核酸', 'Nucleic acid')]];
   if (!tabs.some(t => t[0] === ptab)) ptab = 'fig';
@@ -4009,6 +4022,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     ${slider('B', L('塩基', 'Base'), L('塩基の箱の大きさ', 'Size of the base boxes'))}
     ${slider('W', L('1 塩基の幅', 'Per nucleotide'), L('らせんに沿った 1 塩基あたりの間隔（箱が重ならない幅より狭くはなりません）', 'Spacing along the helix per nucleotide (never so narrow that boxes overlap)'))}
     ${slider('A', L('全体の幅', 'Overall width'), L('塩基対の長さと、鎖から残基の列までの距離', 'Length of the base pairs and distance from the strands to the residue columns'))}
+    ${slider('N', L('残基名までの距離', 'Gap to names'), L('リン酸から残基名までのすき間だけを変えます（塩基対の長さはそのまま）', 'Only the gap between the phosphates and the residue names (base pairs keep their length)'), 0.2)}
     <div class="r"><button id="bSzReset">${L('標準の大きさに戻す', 'Default sizes')}</button></div>
     <div class="small">${L('100% が標準です。', '100% is the default.')}</div>`);
   const tabBar = `<div id="ptabs">${tabs.map(([k, n]) => `<button data-ptab="${k}"${k === ptab ? ' class="on"' : ''}>${n}</button>`).join('')}</div>`;
