@@ -68,8 +68,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 
 - State: `D` (data), `S` (layout and options, saved per structure name in localStorage
   `shikamol_dnamap_layout:<name>`), `G` (derived ladder). `S.opt.kind` is the layout: `dpV`, `dpH` (graph),
-  `axis` (down the axis), `ladder`, `ladderV`. In the UI these are 展開図（縦）1 `dpV`, （縦）2 `ladderV`, （横）1 `dpH`, （横）2 `ladder`
-  (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  `axis` (down the axis), `ladder`, `ladderV`. In the UI these used to be four entries (縦・文字 `dpV`, 縦・枠 `ladderV`, 横・文字 `dpH`, 横・枠 `ladder`)
+  (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
+  `kindDir`) and the name style `#oNameSty` text | box | fill (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
+  with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates and `spreadNames` moves
+  names laid out now up to `SPREAD_MAX` apart where there is room); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
@@ -170,10 +173,15 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   the whole nucleotide about its column on the axis), applied by `ntUV` before the hand shift; `g.loopU`/`g.loopV` (reach of the loop) feed
   the ↻ handle and the boxes in `segRoutes`.
   Nucleotides moved by hand only in the move mode (`ntEdit`, button `#ntBtn` in `#figTools` beside `#fullBtn`):
-  `S.ntAdj[kind][ch:rs+ic] = [du, dv]` in the frame of the nucleotide's arm (`ntArm`), applied by `NX`/`NXk`
+  `S.ntAdj[kind][ch:rs+ic] = [du, dv, turn]` in the frame of the nucleotide's arm (`ntArm`; turn in radians about the sugar,
+  only for unpaired nucleotides, at most `NT_TURN` = 45°, through the ↻ handle `__ntr:<n>` shown for `ntSel`), applied by `NX`/`NXk`
   to every part drawn in `drawNA` and to `dpPoint`, `sugarCorner`, `c5Path`, `o2Point`, `pentaUV(…, n)` (so lines follow); each nucleotide
   `<g>` has `data-drag="__nt:<n>"` (drag: `drag.nt` without `drag.route`; Shift = across only; two quick presses reset; names are not laid out
-  again). Cleared by `#bResetAll` and by the options that rebuild the helices.
+  again).
+  Hand edits per look: `switchLook(change)` keeps `HAND` (pos, posK, movedK, bendAdj, segAdj, routeAdj, ntAdj, segPick, and plus1) in
+  `S.looks[lookKey()]` (multi, ssBand, segDir, segSide, segOpt, dup, top, bend, bendMode, bendAng, unset ones as their defaults) before
+  oMulti / oSsBand / oSegDir / oSegSide / oSegOpt / oDup / oTop / oBend / oBendAng change, and brings back those of the new look; a new
+  look starts as before (cleared). `#bResetAll` (初期状態に戻す) clears all of it, every layout and look.
   Undo: `UNDO` (past/future/cur JSON snapshots of `S`), `undoCheck` after each pointerup and change, `undoGo` (Ctrl/⌘+Z, Ctrl+Shift+Z / Ctrl+Y;
   rebuilds G with `buildLadder`), `undoReset` in `start()`.
   Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
