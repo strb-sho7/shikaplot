@@ -2087,7 +2087,9 @@ function drawNA(gDNA, cs) {
       el('circle', {cx: p[0].toFixed(1), cy: p[1].toFixed(1), r: DP.pr, fill: part(pk, strandFill ? sc : DPC.P, '#ffffff'), stroke: '#4b5563', 'stroke-width': 1}, g);
     }
     const c = NX(n, u, s * DP.off), inBox = S.opt.ntNum === 'in', lab = (S.opt.letters ? (nt.b !== 'N' ? nt.b : nt.rn) : '') + (inBox ? ntNumber(n) : '');
-    if (lab) el('text', {x: c[0].toFixed(1), y: (c[1] + (inBox ? 3 : 3.6)).toFixed(1), 'font-size': inBox ? 8.5 : 10, 'font-weight': 'bold', 'text-anchor': 'middle', fill: '#111827'}, g, lab);
+    // a residue name in place of the letter (NRI, ORP for abasic sites) is made smaller to stay inside the box
+    const fz = Math.min(inBox ? 8.5 : 10, 2 * DP.bu * 0.95 / (0.62 * Math.max(1, lab.length)));
+    if (lab) el('text', {x: c[0].toFixed(1), y: (c[1] + (inBox ? 3 : 3.6) * fz / (inBox ? 8.5 : 10)).toFixed(1), 'font-size': +fz.toFixed(1), 'font-weight': 'bold', 'text-anchor': 'middle', fill: '#111827'}, g, lab);
     if (S.opt.ntNum === 'out') {
       const q = NX(n, u, s * (vPho() + DP.pr + 7));
       el('text', {x: q[0].toFixed(1), y: (q[1] + 3).toFixed(1), 'font-size': 8, 'text-anchor': 'middle', fill: '#6b7280'}, g, ntNumber(n));
