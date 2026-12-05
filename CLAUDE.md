@@ -113,7 +113,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the structure's side or, with `S.opt.segSide` strand, the side the strand leaves from, flip and shift by cost;
   room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
   `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then
-  `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used
+  `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}; a placement may carry `m: -1`, the helix drawn as its mirror image: only for a D-loop, `NA_DLOOP` set in `buildLadder` when a strand's pairs with one partner lie inside those with another; it also makes the split and `segSideOf()` default to by helix / strand; `tidyPlace` then tries ways 0–7, mirror = bit 4, and bend entries carry `mr: -1`, read by `bendStep`, `armLocal`, `unbendUV`), `segPlan` turns absolute placements into bend entries with `seg: true` (used
   by `bendPlan`; `unbendUV` then picks the nearest helix axis; corners, steps and bend text skip them). Handles `segHandles`
   (`__seg:<k>:m|r`; the first helix gets ✥ only), `segResetArm`, `#bSegReset`. The first helix is the frame the others are placed in:
   dragging it (`segMoveFirst`, placements kept in `G.segP`) moves the others the opposite way and shifts the drawing back on

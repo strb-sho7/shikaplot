@@ -281,6 +281,9 @@ function ladderCols(top, bot, partner) {
   }
   return cols;
 }
+let NA_DLOOP = false;
+// the side helices go on when they are not stacked: a D-loop's heteroduplex goes on the side its strand leaves the duplex
+const segSideOf = () => S.opt.segSide || (NA_DLOOP ? 'strand' : 'struct');
 function buildLadder() {
   const nts = D.nts, partner = new Array(nts.length).fill(-1);
   const all = new Map();
@@ -317,8 +320,16 @@ function buildLadder() {
       if (!(c2 in row)) { row[c2] = 1 - row[c]; queue.push(c2); } else if (row[c2] === row[c]) clash = true;
     }
   }
+  // a D-loop: a strand whose pairs with one partner lie inside the stretch it pairs with another (the invading strand
+  // in the middle of a duplex). One ladder would squeeze both partners onto one side, so it is drawn helix by helix too
+  // (a nick, where the two partners' stretches follow each other, stays one ladder)
+  NA_DLOOP = false;
+  for (const c of chs) {
+    const at = new Map(); byCh.get(c).forEach((i, k) => { const j = partner[i]; if (j < 0 || nts[j].ch === c) return; const o = nts[j].ch; const r = at.get(o) || [k, k]; at.set(o, [Math.min(r[0], k), Math.max(r[1], k)]); });
+    for (const [a, ra] of at) for (const [b, rb] of at) if (a !== b && rb[0] < ra[0] && ra[1] < rb[1]) NA_DLOOP = true;
+  }
   const H = buildHelices(byCh, dups), nHel = H.segs.filter(g => g.h).length;
-  if ((S.opt.multi ?? clash) && (nHel > 1 || clash)) { G = H; G.clash = clash; G.nHel = nHel; return; }
+  if ((S.opt.multi ?? (clash || NA_DLOOP)) && (nHel > 1 || clash)) { G = H; G.clash = clash; G.nHel = nHel; return; }
   chs.forEach(c => { if (!(c in row)) row[c] = 0; });
   // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
   // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
@@ -569,7 +580,7 @@ function segLinks() {
   return (G.segLinks = out);
 }
 // a segment's frame: T(u, v) = R(th)·(u − u0, v) + (x, y)
-const segT = (s, u, v) => { const c = Math.cos(s.th), sn = Math.sin(s.th), du = u - s.u0; return [s.x + du * c - v * sn, s.y + du * sn + v * c]; };
+const segT = (s, u, v0) => { const v = v0 * (s.m || 1), c = Math.cos(s.th), sn = Math.sin(s.th), du = u - s.u0; return [s.x + du * c - v * sn, s.y + du * sn + v * c]; };
 // the strand's end points at a join, in a segment's own (u, v): where it leaves x (the next phosphate's place, then a
 // step further out along the row) and where it reaches y (its phosphate, and a step before it)
 function linkEnds(l) {
@@ -615,7 +626,7 @@ function tidyPlace(st, force) {
     return at;
   };
   const P = new Array(n).fill(null);
-  const put = (at, sh, flip, y) => { for (const [i, p] of at) { const f = p.f ^ flip; P[i] = {u0: um[i], x: sh + (flip ? -p.x : p.x), y, th: f ? Math.PI : 0}; } };
+  const put = (at, sh, flip, y, mir) => { for (const [i, p] of at) { const f = p.f ^ flip; P[i] = {u0: um[i], x: sh + (flip ? -p.x : p.x), y, th: f ? Math.PI : 0}; if (mir) P[i].m = -1; } };
   const at0 = stackOf(0); put(at0, um[0], 0, 0);
   const range = (at, sh, flip) => { let lo = Infinity, hi = -Infinity; for (const [i, p] of at) { const x = sh + (flip ? -p.x : p.x); lo = Math.min(lo, x - len[i] / 2); hi = Math.max(hi, x + len[i] / 2); } return [lo, hi]; };
   const hw = at => Math.max(...[...at.keys()].map(i => half[i]));
@@ -636,25 +647,28 @@ function tidyPlace(st, force) {
     // or the side the strand leaves the placed helix on (its row), so that it does not cross that helix
     const row = js.reduce((s, l) => { const own = best.list.includes(l.a), o = own ? l.b : l.a, e = linkEnds(l), q = own ? e.B[0] : e.A[0], ax = segT(P[o], q[0], 0), p = segT(P[o], q[0], q[1]); return s + Math.sign(p[1] - ax[1]); }, 0);
     // (S.opt.segSide: 'struct', the default, keeps the structure's side; 'strand' takes the strand's)
-    const bySt = (S.opt.segSide || 'struct') === 'strand' && row, pref = bySt ? Math.sign(row) : sy < 0 ? -1 : 1;
+    const bySt = segSideOf() === 'strand' && row, pref = bySt ? Math.sign(row) : sy < 0 ? -1 : 1;
     let pick = null; const fo = force && force.get(best.r), costs = [];
-    for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
-      const way = flip * 2 + (sd === pref ? 0 : 1);
+    // mirror (D-loops only; elsewhere the rows keep reading 5′→3′ the usual way): the stack drawn as its mirror image
+    // across its axis, which no turn gives: a D-loop's heteroduplex then has
+    // the strand it shares with the duplex next to the duplex and the invading strand outside (strands alternate 5′/3′)
+    for (const mir of NA_DLOOP ? [0, 1] : [0]) for (const flip of [0, 1]) for (const sd of [pref, -pref]) {
+      const way = mir * 4 + flip * 2 + (sd === pref ? 0 : 1);
       // own end points relative to the stack, and the placed partner's on the page
       const pairs = js.map(l => { const own = best.list.includes(l.a), i = own ? l.a : l.b, e = linkEnds(l), mine = own ? e.A[0] : e.B[0], theirs = own ? e.B[0] : e.A[0], o = own ? l.b : l.a;
         const p = at.get(i), f = p.f ^ flip, sg = f ? -1 : 1, rx = (flip ? -p.x : p.x) + sg * (mine[0] - um[i]);
-        return {rx, rv: sg * mine[1], q: segT(P[o], theirs[0], theirs[1])}; });
+        return {rx, rv: sg * (mir ? -1 : 1) * mine[1], q: segT(P[o], theirs[0], theirs[1])}; });
       const sh = pairs.length ? pairs.reduce((s, q) => s + q.q[0] - q.rx, 0) / pairs.length : st[anchor].x;
       const [lo, hi] = range(at, sh, flip);
       // the first row on that side with room along u, or a new one beyond
       const L = lanes[sd]; let lane = L.find(z => z.half >= hb && z.iv.every(([a, b]) => hi + W < a || lo - W > b)), v;
       if (lane) v = lane.v; else { const z = L[L.length - 1]; v = z.v + sd * (z.half + hb + 1.5 * W); }
-      const cost = pairs.reduce((s, q) => s + Math.abs(q.q[0] - (sh + q.rx)) + Math.abs(q.q[1] - (v + q.rv)), 0) + (sd !== pref ? (bySt ? 20 : 3) * W : 0) + (lane ? 0 : W);
+      const cost = pairs.reduce((s, q) => s + Math.abs(q.q[0] - (sh + q.rx)) + Math.abs(q.q[1] - (v + q.rv)), 0) + (sd !== pref ? (bySt ? 20 : 3) * W : 0) + (lane ? 0 : W) + (mir ? W : 0);
       costs[way] = cost;
-      if (fo != null ? way === fo : !pick || cost < pick.cost) pick = {cost, flip, sd, sh, v, lane, lo, hi, way};
+      if (fo != null ? way === fo : !pick || cost < pick.cost) pick = {cost, flip, mir, sd, sh, v, lane, lo, hi, way};
     }
     G.tidyCh.set(best.r, pick.way); G.tidyCost.set(best.r, costs); G.tidyOrder.push(best.r);
-    put(at, pick.sh, pick.flip, pick.v);
+    put(at, pick.sh, pick.flip, pick.v, pick.mir);
     if (pick.lane) pick.lane.iv.push([pick.lo, pick.hi]); else lanes[pick.sd].push({v: pick.v, half: hb, iv: [[pick.lo, pick.hi]]});
   }
   // single-stranded segments that are not linkers (a chain with no helix): a row of their own
@@ -764,7 +778,7 @@ function routeLegs(A1, B1, {o, q}) {
 function segPlace() {
   const adj = segAdjOf(), base = segBase(), tidy = segTidy();
   G.legs = null; G.routes = null;
-  const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0)}; });
+  const lay = force => { const P = (tidy ? tidyPlace(base, force) : base).map((s, i) => { if (!s || G.segs[i].link) return s; const a = adj[i] || {}; return {u0: s.u0, x: s.x + (a.dx || 0), y: s.y + (a.dy || 0), th: s.th + (a.th || 0), m: s.m}; });
     if (tidy) segRoutes(P);
     return P; };
   return (G.segP = !tidy || S.opt.segOpt === false ? lay() : lay(layoutPick(lay)));
@@ -776,7 +790,7 @@ function segPlace() {
 const SEG_SLACK = 4;
 function layoutPick(lay) {
   const cs = shownContacts(), o = S.opt;
-  const sig = [o.kind, o.segSide, DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
+  const sig = [o.kind, segSideOf(), DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
   let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
   const store = (S.segPick ||= {}), had = store[o.kind];
   if (had && had.key === h) return new Map(had.f);
@@ -784,11 +798,11 @@ function layoutPick(lay) {
   const order = G.tidyOrder.slice();
   for (let sweep = 0; sweep < 2; sweep++) {
     let better = false;
-    for (const r of order) for (let w = 0; w < 4; w++) {
+    for (const r of order) for (let w = 0; w < 8; w++) {
       // only ways about as short as the shortest: the joining strands stay short, the helices stay near where the
       // structure puts them, and the score decides between those
       const cc = G.tidyCost.get(r);
-      if (w === cur.get(r) || !(cc[w] <= Math.min(...cc) + SEG_SLACK * DP.W)) continue;
+      if (w === cur.get(r) || !(cc[w] <= Math.min(...cc.filter(x => x != null)) + SEG_SLACK * DP.W)) continue;
       const f = new Map(cur); f.set(r, w);
       const P = lay(f), sc = layoutScore(P);
       if (sc < best - 1e-6) { best = sc; cur = new Map(G.tidyCh); better = true; }
@@ -873,15 +887,18 @@ function layoutScore(P) {
 const segPlan = () => segPlanOf(segPlace());
 function segPlanOf(P) {
   const seg = G.segs;
-  // T_k(u, v) = R(th)·(u − u0, v) + (x, y), as [cos, sin, tx, ty]; the first is the identity
-  const T = P.map(s => { const c = Math.cos(s.th), sn = Math.sin(s.th); return [c, sn, s.x - c * s.u0, s.y - sn * s.u0]; });
-  const inv = ([c, sn, tx, ty]) => [c, -sn, -(c * tx + sn * ty), sn * tx - c * ty];
-  const mul = ([c1, s1, x1, y1], [c2, s2, x2, y2]) => [c1 * c2 - s1 * s2, s1 * c2 + c1 * s2, c1 * x2 - s1 * y2 + x1, s1 * x2 + c1 * y2 + y1];
+  // T_k(u, v) = R(th)·(u − u0, m·v) + (x, y), as [a, b, c, d, tx, ty] (x' = a·u + b·v + tx, y' = c·u + d·v + ty);
+  // m = −1 draws the helix as its mirror image (a D-loop's heteroduplex, so that each strand lies next to its partner)
+  const T = P.map(s => { const c = Math.cos(s.th), sn = Math.sin(s.th), m = s.m || 1; return [c, -sn * m, sn, c * m, s.x - c * s.u0, s.y - sn * s.u0]; });
+  const inv = ([a, b, c, d, x, y]) => { const det = a * d - b * c, A = d / det, B = -b / det, C = -c / det, Dd = a / det; return [A, B, C, Dd, -(A * x + B * y), -(C * x + Dd * y)]; };
+  const mul = ([a1, b1, c1, d1, x1, y1], [a2, b2, c2, d2, x2, y2]) => [a1 * a2 + b1 * c2, a1 * b2 + b1 * d2, c1 * a2 + d1 * c2, c1 * b2 + d1 * d2, a1 * x2 + b1 * y2 + x1, c1 * x2 + d1 * y2 + y1];
   const out = [];
   for (let k = 1; k < P.length; k++) {
-    const M = mul(inv(T[k - 1]), T[k]), phi = Math.atan2(M[1], M[0]), up = (seg[k - 1].c1 + seg[k].c0) / 2 * DP.W;
-    // bendStep: pivot (up, 0) + R(phi)·(p − pivot) + (tu, tv) = R(phi)·p + (M[2], M[3])
-    out.push({up, vp: 0, phi, ang: 0, side: 0, seg: true, tu: M[2] - up + up * Math.cos(phi), tv: M[3] + up * Math.sin(phi)});
+    const M = mul(inv(T[k - 1]), T[k]), phi = Math.atan2(M[2], M[0]), mr = M[0] * M[3] - M[1] * M[2] < 0 ? -1 : 1, up = (seg[k - 1].c1 + seg[k].c0) / 2 * DP.W;
+    // bendStep: pivot (up, 0) + R(phi)·diag(1, mr)·(p − pivot) + (tu, tv) = A·p + (M[4], M[5])
+    const e = {up, vp: 0, phi, ang: 0, side: 0, seg: true, tu: M[4] - up + up * M[0], tv: M[5] + up * M[2]};
+    if (mr < 0) e.mr = -1;
+    out.push(e);
   }
   return out;
 }
@@ -1008,7 +1025,7 @@ function autoPlace(cs, keep) {
   const armOf = u => P.filter(b => u > b.up).length;
   // names turned with their arm (nameTurn 'arm') stand on it as on a straight helix
   // (the names' own angle, rotDeg, counts the same way: what matters is the name's angle to its arm)
-  const arm = u => { const a = (pageNames() ? P.slice(0, armOf(u)).reduce((t, b) => t + b.phi, 0) : 0) - rotDeg() * Math.PI / 180; return {i: armOf(u), c: Math.abs(Math.cos(a)), s: Math.abs(Math.sin(a))}; };
+  const arm = u => { const a = (pageNames() ? (() => { const q0 = bendUV(u, 0), q1 = bendUV(u + 1, 0); return Math.atan2(q1[1] - q0[1], q1[0] - q0[0]); })() : 0) - rotDeg() * Math.PI / 180; return {i: armOf(u), c: Math.abs(Math.cos(a)), s: Math.abs(Math.sin(a))}; };
   // two upright boxes side by side in a direction (c, s) away from the page's axes are clear of each other once
   // they are clear in x or in y, so the spacing needed is the smaller of the two
   const mix = (A, x, y) => Math.min(A.c > 1e-3 ? x / A.c : Infinity, A.s > 1e-3 ? y / A.s : Infinity);
@@ -1430,13 +1447,13 @@ function bendUV(u, v) {
 }
 // one bend applied to a point of the arm after it: turned about the pivot, then moved by the shift (tu, tv)
 function bendStep(b, x, y) {
-  const dx = x - b.up, dy = y - b.vp, c = Math.cos(b.phi), sn = Math.sin(b.phi);
+  const dx = x - b.up, dy = (y - b.vp) * (b.mr || 1), c = Math.cos(b.phi), sn = Math.sin(b.phi);
   return [b.up + dx * c - dy * sn + (b.tu || 0), b.vp + dx * sn + dy * c + (b.tv || 0)];
 }
 // the inverse of bendArm: a page point (in u, v before the swap of on-end views) in the frame of arm k
 function armLocal(x, y, k) {
   let a = x, b = y;
-  for (let j = 0; j < k; j++) { const q = G.bendPlan[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
+  for (let j = 0; j < k; j++) { const q = G.bendPlan[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + (dx * sn + dy * c) * (q.mr || 1); }
   return [a, b];
 }
 // A handle on the axis of each arm after a bend: dragging it turns the arm about the bend (or, set side by side, moves
@@ -1525,7 +1542,7 @@ function unbendUV(x, y) {
   let best = null;
   for (let k = P.length; k >= 0; k--) {
     let a = x, b = y;
-    for (let j = 0; j < k; j++) { const q = P[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + dx * sn + dy * c; }
+    for (let j = 0; j < k; j++) { const q = P[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + (dx * sn + dy * c) * (q.mr || 1); }
     const m = Math.min(k === P.length ? Infinity : P[k].up - a, k === 0 ? Infinity : a - P[k - 1].up);
     // helices placed apart (segPlan): a point belongs to the one whose axis it is nearest
     if (P[0].seg) { const d = -Math.hypot(Math.max(0, -m), b); if (!best || d > best.m) best = {m: d, p: [a, b]}; continue; }
@@ -3622,7 +3639,7 @@ const movedOf = () => ((S.movedK ||= {})[S.opt.kind] ||= []);
 const HAND = ['pos', 'posK', 'movedK', 'bendAdj', 'segAdj', 'routeAdj', 'ntAdj', 'segPick'];
 // options left unset count as their defaults, so a look reached by setting the default again is the same look
 const lookKey = () => { const o = S.opt;
-  return JSON.stringify([o.multi ?? !!(G && G.segs), o.ssBand !== false, o.segDir || 'tidy', o.segSide || 'struct', o.segOpt !== false, +o.dup || 0, o.top || '', !!o.bend, o.bendMode || 'struct', +o.bendAng || 0]); };
+  return JSON.stringify([o.multi ?? !!(G && G.segs), o.ssBand !== false, o.segDir || 'tidy', segSideOf(), o.segOpt !== false, +o.dup || 0, o.top || '', !!o.bend, o.bendMode || 'struct', +o.bendAng || 0]); };
 // change() sets the option; true when the new look had edits kept, which are then in place
 function switchLook(change) {
   const looks = (S.looks ||= {}), k0 = lookKey();
@@ -3750,9 +3767,9 @@ function panel() {
   const naLay = isLig() || isPP() ? '' : `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
     ${G.nHel > 1 || G.clash ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><span class="l">${L('らせんの分け方', 'Split')}</span><select id="oMulti"><option value="one"${G.segs ? '' : ' selected'}>${L('分けない', 'None')}</option><option value="multi"${G.segs ? ' selected' : ''}>${L(`らせんごと（${G.nHel} 本）`, `By helix (${G.nHel})`)}</option></select></div>
-    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? '1 本では描けない対があるため らせんごと' : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? 'by helix: some pairs do not fit one ladder' : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
+    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? (NA_DLOOP && !G.clash ? 'D ループ（二本鎖の途中に別の鎖が対をつくる）なので らせんごと' : '1 本では描けない対があるため らせんごと') : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? (NA_DLOOP && !G.clash ? 'by helix: a D-loop, another strand pairing inside a duplex' : 'by helix: some pairs do not fit one ladder') : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
-    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${(o.segSide || 'struct') === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${o.segSide === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
+    ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${segSideOf() === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${segSideOf() === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
     ${G.segs && G.segs.some(g => g.h && g.h.loop) ? `<div class="r" title="${L('ヘアピンのループ（同じ鎖で折り返す部分）の塩基を、ステムの最後の塩基対からつながる円の上に並べ、塩基を円の内側へ向けます。外すと、ループの塩基を 2 本鎖の続きのように上下の列に並べます', 'Puts the nucleotides of each hairpin loop on a circle joined to the last base pair of the stem, bases towards its centre; off, they continue the two rows of the ladder')}"><label><input type="checkbox" id="oLoopRound"${o.loopRound !== false ? ' checked' : ''}> ${L('ヘアピンのループを丸く描く', 'Hairpin loops drawn round')}</label></div>` : ''}
     ${segTidy() ? `<div class="r" title="${L(`らせんの間の 1 本鎖が ${SS_BAND} 塩基以上のとき、つなぎの線の上に 1 塩基ずつ並べる代わりに、片側だけのはしご（帯）にして、らせんと同じように置き、✥・↻ で動かせるようにします。crRNA のように長い 1 本鎖に残基がたくさん触れるとき、線が引き延ばされません`, `A single strand of ${SS_BAND} or more nucleotides between two helices becomes a one-sided ladder (a band) placed like a helix, with ✥ and ↻ handles, instead of nucleotides one by one on the joining line; long strands touched by many residues (a crRNA) then do not stretch the lines`)}"><label><input type="checkbox" id="oSsBand"${o.ssBand !== false ? ' checked' : ''}> ${L(`長い 1 本鎖（${SS_BAND} 塩基以上）を帯にする`, `Long single strands (${SS_BAND}+ nt) as bands`)}</label></div>` : ''}
