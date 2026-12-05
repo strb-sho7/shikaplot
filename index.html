@@ -993,6 +993,17 @@ function resText(r) {
   const base = r.kind === 'lig' ? r.rn + r.rs : (S.opt.fmt === '3' ? THREE(r.rn) : r.one) + r.rs + r.ic;
   return base;
 }
+/* in the nucleic-acid maps an ion can be drawn as a ball with its element, like the water dots, rather than as a
+   name: it then reads as part of the site rather than as one more residue. Its size has a slider of its own (sz.I) */
+const ionBall = r => S.opt.ionBall !== false && (isDp() || isLad()) && !!ionOf(r);
+const ionR = () => S.opt.font * 0.75 * ((S.opt.sz && S.opt.sz.I) || 1);
+function ionDraw(g, r, cx = 0, cy = 0) {
+  const R0 = ionR(), ion = ionOf(r), col = labCol(r);
+  el('circle', {cx, cy, r: R0, fill: col, stroke: '#fff', 'stroke-width': 1, class: 'ion-ball'}, g);
+  const t = ion[0] + ion.slice(1).toLowerCase(), f = Math.min(R0 * 1.05, 2 * R0 * 0.85 / Math.max(1, t.length * 0.6));
+  el('text', {x: cx, y: cy + f * 0.36, 'font-size': f.toFixed(1), 'text-anchor': 'middle', fill: '#fff', 'font-weight': 'bold'}, g, t);
+  el('title', {}, g, `${resText(r)} (${r.ch}:${r.rn}${r.rs}${r.ic}) — ${L('ドラッグで移動', 'drag to move')}`);
+}
 // the colour of a residue's label: its chain's, or the metal colour for an ion
 const labCol = r => ionOf(r) ? S.opt.types.metal.c : chainColor(r.ch);
 /* protein – metal – nucleic acid bridges (ShikaMol's mlinks): the residues coordinating a metal that is in the map,
@@ -1040,6 +1051,7 @@ const boxed = () => S.opt.style === 'box' || S.opt.style === 'fill';
 // text widths are measured once per name and settings (the layout asks for them many times)
 const LAB_W = new WeakMap();
 function labelSize(r) {
+  if (ionBall(r)) { const d = 2 * ionR(); return [d, d]; }
   const f = S.opt.font, t = resText(r), key = `${t}|${f}|${S.opt.chainTag}|${S.opt.sseTag}|${S.opt.fmt}`, c = LAB_W.get(r);
   let w = c && c.key === key ? c.w : null;
   if (w == null) { w = measure(t, f, false) + tagW(r, f, false); LAB_W.set(r, {key, w}); }
@@ -1371,6 +1383,7 @@ function drawLadder() {
   const shownRes = [...new Set(csP.map(c => c.r))];
   for (const k of shownRes) {
     const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
+    if (ionBall(r)) { ionDraw(el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k, class: 'ion'}, gLab), r); continue; }
     const la = labAng([x, y]), g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)})` + (la ? ` rotate(${la.toFixed(1)})` : ''), 'data-drag': k}, gLab);
     if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: S.opt.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
     const t = el('text', {x: 0, y: S.opt.font * 0.36, 'font-size': S.opt.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
@@ -1786,6 +1799,7 @@ function labClear(r, p, q, m) {
   return Math.abs(Math.cos(t) * dx - Math.sin(t) * dy) >= z[0] / 2 + m || Math.abs(Math.sin(t) * dx + Math.cos(t) * dy) >= z[1] / 2 + m;
 }
 function dpExt(r, eV = vert()) {
+  if (ionBall(r)) { const d = 2 * ionR(); return {along: d, across: d}; }
   const R0 = symR(), sym = useSym(), tw = S.opt.resLab ? textW(r) : 0, f = S.opt.font;
   // names stand upright in the vertical map; in the horizontal one they are slanted (the default) or on end, so they
   // pack side by side like the vertical columns. Slanted names need √2 × their height between them along the helix.
@@ -2270,6 +2284,8 @@ function drawDp() {
     const r = R.get(k), [x, y] = S.pos[k], col = resColor(r);
     if (!chG.has(r.ch)) chG.set(r.ch, el('g', {id: `residues-chain-${chainName(r.ch)}`}, gRes));
     const g = el('g', {id: `res-${r.ch}-${r.rn}${r.rs}${r.ic}`, transform: `translate(${x.toFixed(1)},${y.toFixed(1)})`, 'data-drag': k}, chG.get(r.ch));
+    // a graph-view name starts at its point and runs away from the DNA: the ball sits just beyond the point likewise
+    if (ionBall(r)) { const [u, v] = UV([x, y]), q = XY(u, v + (v < 0 ? -1 : 1) * ionR()); ionDraw(g, r, q[0] - x, q[1] - y); continue; }
     if (sym) symbol(g, resSS(r), R0, col);
     if (S.opt.resLab) {
       const v = UV([x, y])[1], f = S.opt.font, d = sym ? R0 + 3 : 1;
@@ -2814,10 +2830,41 @@ function relax2D(P, bonds, {adj, rings}) {
   bonds.forEach(([i, j]) => put(i, j, LB, 1));
   [...rings].sort((a, b) => a.length - b.length).forEach(r => { const m = r.length;
     r.forEach((a, x) => r.forEach((b, y) => { if (y > x) { const s = Math.min(y - x, m - y + x); put(a, b, LB * Math.sin(Math.PI * s / m) / Math.sin(Math.PI / m), 1); } })); });
-  adj.forEach(nb => nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length >= 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); })));
+  // four bonds make a cross: asking 90° of every pair, as before, cannot be met by the opposite ones and squeezed the
+  // cross (a phosphate's oxygens piled onto the P). Opposite pairs are asked 180°; where two of the four lead on (the
+  // chain through a phosphate) they are the opposite pair, so the chain runs straight through and the terminal O stand
+  // across it; otherwise the pairs are taken in their order round the atom in the starting drawing
+  adj.forEach((nb, c) => {
+    if (nb.length === 4) {
+      const on = nb.filter(a => adj[a].length > 1);
+      let ord;
+      if (on.length === 2) { const t = nb.filter(a => !on.includes(a)); ord = [on[0], t[0], on[1], t[1]]; }
+      else ord = [...nb].sort((a, b) => Math.atan2(P[a][1] - P[c][1], P[a][0] - P[c][0]) - Math.atan2(P[b][1] - P[c][1], P[b][0] - P[c][0]));
+      ord.forEach((a, x) => ord.forEach((b, y) => { if (y > x) put(a, b, LB * (y - x === 2 ? 2 : Math.SQRT2), 0.5); }));
+    } else nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length > 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); }));
+  });
   const tg = [...T.values()];
-  for (let it = 0; it < 600; it++) {
-    const st = it < 450 ? 0.5 : 0.25;
+  // terminal atoms of a cross set straight onto it: started from a projection they are often on the wrong side of a
+  // chain bond and the relaxation cannot swing them through (a phosphate stayed half folded)
+  const crossFix = () => adj.forEach((nb, c) => {
+    if (nb.length !== 4) return;
+    const on = nb.filter(a => adj[a].length > 1), t = nb.filter(a => adj[a].length === 1);
+    if (on.length === 4 || t.length < 2) return;
+    const o = P[c]; let ux, uy;
+    if (on.length === 2) { ux = P[on[1]][0] - P[on[0]][0]; uy = P[on[1]][1] - P[on[0]][1]; }
+    else if (on.length === 1) { ux = o[0] - P[on[0]][0]; uy = o[1] - P[on[0]][1]; }
+    else return;
+    const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+    // keep each terminal on the side it is already nearest to
+    const spots = on.length === 2 ? [[-uy, ux], [uy, -ux]] : [[ux, uy], [-uy, ux], [uy, -ux]];
+    const left = [...t];
+    spots.forEach(([dx, dy]) => { if (!left.length) return; const q = [o[0] + dx * LB, o[1] + dy * LB];
+      left.sort((a, b) => Math.hypot(P[a][0] - q[0], P[a][1] - q[1]) - Math.hypot(P[b][0] - q[0], P[b][1] - q[1]));
+      P[left.shift()] = q; });
+  });
+  for (let it = 0; it < 900; it++) {
+    if (it === 300) crossFix();
+    const st = it < 750 ? 0.5 : 0.25;
     for (const [i, j, d, w] of tg) {
       const dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], L0 = Math.hypot(dx, dy) || 1e-3, f = (L0 - d) / L0 * 0.5 * w * st;
       P[i][0] += dx * f; P[i][1] += dy * f; P[j][0] -= dx * f; P[j][1] -= dy * f;
@@ -2845,7 +2892,41 @@ function ligProj() {
 }
 function ligLayout() {
   const P = relax2D(ligProj().map(p => p.slice()), D.bonds, G.lig);
+  placeIons(P);
   D.atoms.forEach((a, i) => { S.pos[akey(i)] = P[i]; });
+}
+/* A metal ion drawn with the ligand has no bond, so the relaxation leaves it where the projection put it: on top of
+   the phosphates or carboxylates it sits between (2FMS: two Mg²⁺ on a triphosphate). Each ion is placed again beside
+   the atoms it coordinates (non-ion atoms within ION_REACH Å in 3D), about a bond's length from them, where it is
+   clear of the other atoms, of the bonds and of the ions placed before it */
+const ION_REACH = 3.0;
+function placeIons(P) {
+  const A = D.atoms, n = A.length, deg = A.map(() => 0); D.bonds.forEach(([i, j]) => { deg[i]++; deg[j]++; });
+  const ions = A.map((a, i) => i).filter(i => !deg[i] && n > 1), isIon = new Set(ions); if (!ions.length) return;
+  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const done = [];
+  // ions coordinated by more atoms first: they are the most constrained
+  const part = new Map(ions.map(i => [i, A.map((a, j) => j).filter(j => !isIon.has(j) && Math.hypot(...sub3(A[i].x, A[j].x)) <= ION_REACH)]));
+  for (const i of ions.sort((x, y) => part.get(y).length - part.get(x).length)) {
+    const ps = part.get(i); if (!ps.length) { done.push(i); continue; }
+    const anc = [0, 1].map(k => ps.reduce((t, j) => t + P[j][k], 0) / ps.length), mine = new Set(ps);
+    const cost = q => {
+      // near the middle of what it coordinates (a long line is better than a letter on the drawing), clear of every
+      // atom (its own partners included) and bond
+      let c = ((Math.hypot(q[0] - anc[0], q[1] - anc[1]) - LB) / LB) ** 2;
+      for (let j = 0; j < n; j++) { if (j === i || (isIon.has(j) && !done.includes(j))) continue;
+        const d = Math.hypot(q[0] - P[j][0], q[1] - P[j][1]), m = isIon.has(j) ? 1.6 * LB : mine.has(j) ? 0.8 * LB : 1.1 * LB; if (d < m) c += 40 * ((m - d) / LB) ** 2 + 8; }
+      for (const [a, b] of D.bonds) { const d = segD(q, P[a], P[b]); if (d < 0.6 * LB) c += 40 * ((0.6 * LB - d) / LB) ** 2 + 8; }
+      return c;
+    };
+    let best = P[i].slice(), bc = cost(best);
+    for (const r of [0.5, 0.8, 1.1, 1.5, 2, 2.5, 3]) for (let k = 0; k < 36; k++) {
+      const q = [anc[0] + r * LB * Math.cos(k * Math.PI / 18), anc[1] + r * LB * Math.sin(k * Math.PI / 18)], c = cost(q);
+      if (c < bc) { bc = c; best = q; }
+    }
+    P[i] = best; done.push(i);
+  }
 }
 const ligXY = i => S.pos[akey(i)];
 const ligCentre = () => { const ps = D.atoms.map((a, i) => ligXY(i)); return [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]; };
@@ -2912,6 +2993,26 @@ function autoPlaceLig(cs, keep) {
       if (ox <= 0 || oy <= 0) continue;
       if (ox < oy) a.p[0] += (Math.sign(a.p[0] - q[0]) || 1) * ox; else a.p[1] += (Math.sign(a.p[1] - q[1]) || 1) * oy;
     }
+  }
+  // the pushes above can leave a name on an atom it was pushed onto from another (2FMS: names on the phosphates). Any name
+  // still touching an atom's letters, a bond or another name goes to the nearest free place round where it is
+  const lab = A.map((a, i) => !deg[i] && A.length > 1 ? 22 : a.el === 'C' ? 10 : 18);
+  const hitBox = (p, sz, self) => {
+    const hx = sz[0] / 2, hy = sz[1] / 2;
+    for (const [i, q] of pts.entries()) if (Math.abs(p[0] - q[0]) < hx + lab[i] && Math.abs(p[1] - q[1]) < hy + lab[i] * 0.8) return true;
+    for (const [i, j] of D.bonds) { const P0 = pts[i], P1 = pts[j];
+      for (let t = 0; t <= 1; t += 0.125) { const x = P0[0] + (P1[0] - P0[0]) * t, y = P0[1] + (P1[1] - P0[1]) * t; if (Math.abs(p[0] - x) < hx + 3 && Math.abs(p[1] - y) < hy + 3) return true; } }
+    for (const b of items) if (b !== self && Math.abs(p[0] - b.p[0]) < (sz[0] + b.sz[0]) / 2 + 3 && Math.abs(p[1] - b.p[1]) < (sz[1] + b.sz[1]) / 2 + 3) return true;
+    return false;
+  };
+  for (const a of items) {
+    if (a.fixed || !hitBox(a.p, a.sz, a)) continue;
+    let best = null;
+    for (let r = 6; r <= 240 && !best; r += 6) for (let k = 0; k < 24; k++) {
+      const q = [a.p[0] + r * Math.cos(k * Math.PI / 12), a.p[1] + r * Math.sin(k * Math.PI / 12)];
+      if (!hitBox(q, a.sz, a)) { const d = Math.hypot(q[0] - a.ideal[0], q[1] - a.ideal[1]); if (!best || d < best.d) best = {q, d}; }
+    }
+    if (best) a.p = best.q;
   }
   items.forEach(a => { if (!a.fixed) S.pos[a.k] = a.p; });
 }
@@ -3830,10 +3931,11 @@ const endDrag = e => {
   // while the first helix was dragged the drawing was shifted on the page: undo that for the point held
   const v = drag.vis, unvis = v && (v.t ? q => [q[0] - v.t[0], q[1] - v.t[1]] : q => { const a = -v.r * Math.PI / 180, c = Math.cos(a), s = Math.sin(a), x = q[0] - v.c[0], y = q[1] - v.c[1]; return [v.c[0] + c * x - s * y, v.c[1] + s * x + c * y]; });
   const at = e && e.clientX != null ? [e.clientX, e.clientY] : null, redo = f => at ? holdAt(at[0], at[1], f, unvis) : f();
-  // the arm has its new place: names moved by hand stay with it, the others are laid out again around it
+  // the arm has its new place. The names went with their arms during the drag (keepArms) and stay there: laying
+  // them all out again sent names of helices that did not move far out. Only names that now overlap move apart
   // a nucleotide nudged by hand: the names stay where they are (the header's 自動調整 lays them out again)
   if ((drag.nt != null && drag.route == null) || drag.ntr != null) { if (drag.raf) cancelAnimationFrame(drag.raf); drag = null; saveLayout(); redo(() => draw()); return; }
-  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) relayout(); saveLayout(); redo(() => draw()); return; }
+  if (drag.bend != null || drag.seg != null || drag.route != null) { if (drag.raf) cancelAnimationFrame(drag.raf); const moved = drag.moved; drag = null; if (moved) carry = {same: true}; saveLayout(); redo(() => draw()); return; }
   const p = S.pos[drag.k], m = movedOf();
   if (p && Math.hypot(p[0] - drag.start[0], p[1] - drag.start[1]) > 0.5) for (const q of drag.keys || [drag.k]) if (!m.includes(q)) m.push(q);
   drag = null; saveLayout(); redo(() => draw());
@@ -3913,7 +4015,7 @@ function keepNames(change, again) {
 function carryApply() {
   if (carry.same) {
     const R = resByKey(), hand = new Set(movedOf()), keys = Object.keys(S.pos).filter(k => R.get(k) && !hand.has(k));
-    carry = null; unclash(keys, Object.keys(S.pos), null); return;
+    carry = null; unclash(keys, Object.keys(S.pos), isDp() ? nameBox : null); return;
   }
   const R = resByKey(), keys = [], hand = new Set(movedOf());
   for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {
@@ -4019,7 +4121,9 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
     <table class="ty">${typeRows}</table>
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
-      ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>` : ''}
+      ${isDp() || isLad() ? `<label title="${L('イオンを名前の枠ではなく、元素を書いた玉で描きます（水と同じように）', 'Ions are drawn as a ball with the element (like the waters) rather than as a name')}"><input type="checkbox" id="oIonBall"${o.ionBall !== false ? ' checked' : ''}> ${L('玉で描く', 'As balls')}</label>` : ''}
+      ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>
+      ${(isDp() || isLad()) && o.ionBall !== false && o.ions !== false ? slider('I', L('イオンの玉', 'Ion balls'), L('イオンの玉の大きさ', 'Size of the ion balls')) : ''}` : ''}
     <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
     ${isPP() ? '' : `    <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>`}
     <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
@@ -4211,6 +4315,7 @@ $('#side').addEventListener('change', e => {
     case 'oBondW': o.bondW = +t.value; return redraw();
     case 'oLinesTop': o.linesTop = t.checked; return redraw();
     case 'oIons': o.ions = t.checked; relayout(); return redraw();
+    case 'oIonBall': o.ionBall = t.checked; relayout(); panel(); return redraw();
     case 'oMBridge': o.mBridge = t.checked; relayout(); return redraw();
     case 'oDragChain': o.dragChain = t.checked; return saveLayout();
     // a palette replaces the colours picked one by one for those chains

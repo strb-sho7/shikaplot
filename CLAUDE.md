@@ -46,7 +46,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
   atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
   ({m: metal key, r: protein residue key, d, ra, ma}) are the protein residues coordinating them (`bridges`, `withBridges`,
-  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`).
+  `bridgeLine`; ions are drawn by `resText`/`labCol`, options `ions`, `mBridge`; in the unrolled maps as a ball with the element, `ionBall(r)` (`S.opt.ionBall`, default on, `#oIonBall`), `ionR()` (size slider `sz.I`), `ionDraw`: `labelSize` and `dpExt` give the ball's size so the layouts treat it as a name).
 - Ligand data (`kind: 'lig'`): `lig` ({rn, ch, rs, ic, desc}), `atoms` ({n, el, x}), `bonds` (`[i, j, order]`, orders
   from the CCD as ShikaMol read them), `res`, `contacts` with `la` (ligand atom indices: one atom, or a ring or charged
   group) instead of `n`/`part`. With several residues (a bonded group, or ligands and ions added to draw with it)
@@ -91,7 +91,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   lays out the other unrolled layouts again (`relayoutUnrolled`); `draftText` says how the bend is drawn.
   Handles (`bendHandles`, class `ui`, key `__bend:<i>`; left out of exports with `.hl`): dragging turns the arm (`phi`)
   or, side by side, moves it (`tu`/`tv`), kept per layout in `S.bendAdj[kind][i]` (`bendAdjOf`, read by `bendPlan`);
-  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`), at the end `relayout()`; two quick
+  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`); at the end of a bend, helix or line drag names stay where that put them and only overlapping ones move apart (`endDrag` sets `carry = {same: true}`, `carryApply` → `unclash`; laying them all out again sent names of helices that did not move far out); two quick
   presses reset (`bendReset`, `bendResetArm`). Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
   about its pivot), `UV` = `unbendUV`; shapes of one nucleotide (sugar, base box, C5′/C3′ corners) go through `XYk(u, v, armAt(u))`
   so a bend at their column does not tear them between two arms; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
@@ -145,8 +145,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   are read from the ticks (`shown()`), and `axOff()` (= `ang0` − sign × spin) gives where 0° points for the note and legend.
 - Ligand view (`S.opt.kind = 'lig'`, `isLig()`): `ligProj` (projection on the main plane, `mainAxes`), `ligLayout`
   (relaxation: bonds, regular rings, 120°), `ligRingsOf`, `ligFrame` (projection → drawing, for 3D directions),
-  `autoPlaceLig` (names keep 22 from an atom with no bond, 12 from the others; the title `__lig` is an obstacle only once moved by hand), `drawLig` (atoms with no bond, metal ions, go in `#ligand-ions` on a white disc, added to `root` last so they stay above the lines; `ligTitle` puts the title under the atoms and names unless moved by hand), `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
-  `ringsOfGraph`, `relax2D`, `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
+  `placeIons` (called by `ligLayout` after `relax2D`: each atom with no bond goes beside the atoms within `ION_REACH` (3.0 Å) of it in 3D, about one bond from their centre, clear of atoms, bonds and ions placed before it; tried on rings of points, ions with most partners first), `autoPlaceLig` (names keep 22 from an atom with no bond, 12 from the others; at the end `hitBox` sends a name still on an atom's letters, a bond or another name to the nearest free place; the title `__lig` is an obstacle only once moved by hand), `drawLig` (atoms with no bond, metal ions, go in `#ligand-ions` on a white disc, added to `root` last so they stay above the lines; `ligTitle` puts the title under the atoms and names unless moved by hand), `ligTransform` (turn/mirror). Shared with side chains (`S.opt.resDraw = 'struct'`):
+  `ringsOfGraph`, `relax2D` (an atom with four bonds is a cross: opposite pairs 180°, the two neighbours that lead on (a phosphate's chain) opposite; `crossFix` sets the terminal atoms onto the cross a third of the way through, since from the projection they are often caught on the wrong side), `chemLayout` (H counts, charges, label gaps), `drawLabels`, `drawBonds`
   (double-bond placement); side chains in `sideChain` (cached in `G.frag`), `fragPoint`, `drawFrag`. Atom positions are `S.pos['a:<atom name>']`.
 - Protein–protein view (`S.opt.kind = 'pp'`, `isPP()`): `ppShown` (filters; with `ppFold` keeps one copy of each
   2-fold pair, lower-numbered residue on the left), `ppColumns` (blocks per chain and element; `ppOrder: 'cross'` orders the
