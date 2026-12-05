@@ -2814,10 +2814,41 @@ function relax2D(P, bonds, {adj, rings}) {
   bonds.forEach(([i, j]) => put(i, j, LB, 1));
   [...rings].sort((a, b) => a.length - b.length).forEach(r => { const m = r.length;
     r.forEach((a, x) => r.forEach((b, y) => { if (y > x) { const s = Math.min(y - x, m - y + x); put(a, b, LB * Math.sin(Math.PI * s / m) / Math.sin(Math.PI / m), 1); } })); });
-  adj.forEach(nb => nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length >= 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); })));
+  // four bonds make a cross: asking 90° of every pair, as before, cannot be met by the opposite ones and squeezed the
+  // cross (a phosphate's oxygens piled onto the P). Opposite pairs are asked 180°; where two of the four lead on (the
+  // chain through a phosphate) they are the opposite pair, so the chain runs straight through and the terminal O stand
+  // across it; otherwise the pairs are taken in their order round the atom in the starting drawing
+  adj.forEach((nb, c) => {
+    if (nb.length === 4) {
+      const on = nb.filter(a => adj[a].length > 1);
+      let ord;
+      if (on.length === 2) { const t = nb.filter(a => !on.includes(a)); ord = [on[0], t[0], on[1], t[1]]; }
+      else ord = [...nb].sort((a, b) => Math.atan2(P[a][1] - P[c][1], P[a][0] - P[c][0]) - Math.atan2(P[b][1] - P[c][1], P[b][0] - P[c][0]));
+      ord.forEach((a, x) => ord.forEach((b, y) => { if (y > x) put(a, b, LB * (y - x === 2 ? 2 : Math.SQRT2), 0.5); }));
+    } else nb.forEach((a, x) => nb.forEach((b, y) => { if (y > x) put(a, b, LB * (nb.length > 4 ? Math.SQRT2 : Math.sqrt(3)), 0.5); }));
+  });
   const tg = [...T.values()];
-  for (let it = 0; it < 600; it++) {
-    const st = it < 450 ? 0.5 : 0.25;
+  // terminal atoms of a cross set straight onto it: started from a projection they are often on the wrong side of a
+  // chain bond and the relaxation cannot swing them through (a phosphate stayed half folded)
+  const crossFix = () => adj.forEach((nb, c) => {
+    if (nb.length !== 4) return;
+    const on = nb.filter(a => adj[a].length > 1), t = nb.filter(a => adj[a].length === 1);
+    if (on.length === 4 || t.length < 2) return;
+    const o = P[c]; let ux, uy;
+    if (on.length === 2) { ux = P[on[1]][0] - P[on[0]][0]; uy = P[on[1]][1] - P[on[0]][1]; }
+    else if (on.length === 1) { ux = o[0] - P[on[0]][0]; uy = o[1] - P[on[0]][1]; }
+    else return;
+    const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+    // keep each terminal on the side it is already nearest to
+    const spots = on.length === 2 ? [[-uy, ux], [uy, -ux]] : [[ux, uy], [-uy, ux], [uy, -ux]];
+    const left = [...t];
+    spots.forEach(([dx, dy]) => { if (!left.length) return; const q = [o[0] + dx * LB, o[1] + dy * LB];
+      left.sort((a, b) => Math.hypot(P[a][0] - q[0], P[a][1] - q[1]) - Math.hypot(P[b][0] - q[0], P[b][1] - q[1]));
+      P[left.shift()] = q; });
+  });
+  for (let it = 0; it < 900; it++) {
+    if (it === 300) crossFix();
+    const st = it < 750 ? 0.5 : 0.25;
     for (const [i, j, d, w] of tg) {
       const dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], L0 = Math.hypot(dx, dy) || 1e-3, f = (L0 - d) / L0 * 0.5 * w * st;
       P[i][0] += dx * f; P[i][1] += dy * f; P[j][0] -= dx * f; P[j][1] -= dy * f;
@@ -2946,6 +2977,26 @@ function autoPlaceLig(cs, keep) {
       if (ox <= 0 || oy <= 0) continue;
       if (ox < oy) a.p[0] += (Math.sign(a.p[0] - q[0]) || 1) * ox; else a.p[1] += (Math.sign(a.p[1] - q[1]) || 1) * oy;
     }
+  }
+  // the pushes above can leave a name on an atom it was pushed onto from another (2FMS: names on the phosphates). Any name
+  // still touching an atom's letters, a bond or another name goes to the nearest free place round where it is
+  const lab = A.map((a, i) => !deg[i] && A.length > 1 ? 22 : a.el === 'C' ? 10 : 18);
+  const hitBox = (p, sz, self) => {
+    const hx = sz[0] / 2, hy = sz[1] / 2;
+    for (const [i, q] of pts.entries()) if (Math.abs(p[0] - q[0]) < hx + lab[i] && Math.abs(p[1] - q[1]) < hy + lab[i] * 0.8) return true;
+    for (const [i, j] of D.bonds) { const P0 = pts[i], P1 = pts[j];
+      for (let t = 0; t <= 1; t += 0.125) { const x = P0[0] + (P1[0] - P0[0]) * t, y = P0[1] + (P1[1] - P0[1]) * t; if (Math.abs(p[0] - x) < hx + 3 && Math.abs(p[1] - y) < hy + 3) return true; } }
+    for (const b of items) if (b !== self && Math.abs(p[0] - b.p[0]) < (sz[0] + b.sz[0]) / 2 + 3 && Math.abs(p[1] - b.p[1]) < (sz[1] + b.sz[1]) / 2 + 3) return true;
+    return false;
+  };
+  for (const a of items) {
+    if (a.fixed || !hitBox(a.p, a.sz, a)) continue;
+    let best = null;
+    for (let r = 6; r <= 240 && !best; r += 6) for (let k = 0; k < 24; k++) {
+      const q = [a.p[0] + r * Math.cos(k * Math.PI / 12), a.p[1] + r * Math.sin(k * Math.PI / 12)];
+      if (!hitBox(q, a.sz, a)) { const d = Math.hypot(q[0] - a.ideal[0], q[1] - a.ideal[1]); if (!best || d < best.d) best = {q, d}; }
+    }
+    if (best) a.p = best.q;
   }
   items.forEach(a => { if (!a.fixed) S.pos[a.k] = a.p; });
 }
