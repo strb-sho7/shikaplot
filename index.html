@@ -2845,7 +2845,41 @@ function ligProj() {
 }
 function ligLayout() {
   const P = relax2D(ligProj().map(p => p.slice()), D.bonds, G.lig);
+  placeIons(P);
   D.atoms.forEach((a, i) => { S.pos[akey(i)] = P[i]; });
+}
+/* A metal ion drawn with the ligand has no bond, so the relaxation leaves it where the projection put it: on top of
+   the phosphates or carboxylates it sits between (2FMS: two Mg²⁺ on a triphosphate). Each ion is placed again beside
+   the atoms it coordinates (non-ion atoms within ION_REACH Å in 3D), about a bond's length from them, where it is
+   clear of the other atoms, of the bonds and of the ions placed before it */
+const ION_REACH = 3.0;
+function placeIons(P) {
+  const A = D.atoms, n = A.length, deg = A.map(() => 0); D.bonds.forEach(([i, j]) => { deg[i]++; deg[j]++; });
+  const ions = A.map((a, i) => i).filter(i => !deg[i] && n > 1), isIon = new Set(ions); if (!ions.length) return;
+  const segD = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l));
+    return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+  const done = [];
+  // ions coordinated by more atoms first: they are the most constrained
+  const part = new Map(ions.map(i => [i, A.map((a, j) => j).filter(j => !isIon.has(j) && Math.hypot(...sub3(A[i].x, A[j].x)) <= ION_REACH)]));
+  for (const i of ions.sort((x, y) => part.get(y).length - part.get(x).length)) {
+    const ps = part.get(i); if (!ps.length) { done.push(i); continue; }
+    const anc = [0, 1].map(k => ps.reduce((t, j) => t + P[j][k], 0) / ps.length), mine = new Set(ps);
+    const cost = q => {
+      // near the middle of what it coordinates (a long line is better than a letter on the drawing), clear of every
+      // atom (its own partners included) and bond
+      let c = ((Math.hypot(q[0] - anc[0], q[1] - anc[1]) - LB) / LB) ** 2;
+      for (let j = 0; j < n; j++) { if (j === i || (isIon.has(j) && !done.includes(j))) continue;
+        const d = Math.hypot(q[0] - P[j][0], q[1] - P[j][1]), m = isIon.has(j) ? 1.6 * LB : mine.has(j) ? 0.8 * LB : 1.1 * LB; if (d < m) c += 40 * ((m - d) / LB) ** 2 + 8; }
+      for (const [a, b] of D.bonds) { const d = segD(q, P[a], P[b]); if (d < 0.6 * LB) c += 40 * ((0.6 * LB - d) / LB) ** 2 + 8; }
+      return c;
+    };
+    let best = P[i].slice(), bc = cost(best);
+    for (const r of [0.5, 0.8, 1.1, 1.5, 2, 2.5, 3]) for (let k = 0; k < 36; k++) {
+      const q = [anc[0] + r * LB * Math.cos(k * Math.PI / 18), anc[1] + r * LB * Math.sin(k * Math.PI / 18)], c = cost(q);
+      if (c < bc) { bc = c; best = q; }
+    }
+    P[i] = best; done.push(i);
+  }
 }
 const ligXY = i => S.pos[akey(i)];
 const ligCentre = () => { const ps = D.atoms.map((a, i) => ligXY(i)); return [ps.reduce((s, p) => s + p[0], 0) / ps.length, ps.reduce((s, p) => s + p[1], 0) / ps.length]; };
