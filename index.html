@@ -81,6 +81,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 #info textarea { font-family: inherit; width: 100%; height: 118px; resize: vertical; font-size: 12px; line-height: 1.4; }
 @media (max-width: 1100px) { #info .ib { grid-template-columns: 1fr 1fr; } #info .ib > :last-child { grid-column: 1 / -1; } }
 @media (max-width: 760px) { #info .ib { grid-template-columns: 1fr; } }
+#wrap.hand, #wrap.hand * { cursor: grab !important; }
 #figTools { position: absolute; top: 8px; right: 22px; z-index: 4; display: flex; gap: 6px; }
 #figTools button { background: #262b34e6; }
 #figTools button.on { background: #2f6fd6; border-color: #5aa9ff; color: #fff; }
@@ -829,7 +830,7 @@ function layoutScore(P) {
   S.pos = Object.fromEntries(Object.entries(pos0).filter(([k]) => keep.has(k) || k.startsWith('a:')));
   try {
     const cs = shownContacts(), csP = withBridges(cs, bridges(cs));
-    if (isDp()) autoPlaceDp(csP, true); else autoPlace(csP, true);
+    scoring = true; try { if (isDp()) autoPlaceDp(csP, true); else autoPlace(csP, true); } finally { scoring = false; }
     placeMissing(csP);
     // on the page: (u, v) after bending, swapped in the vertical views
     const pg = q => XY0(q[0], q[1]), R = resByKey();
@@ -1088,7 +1089,79 @@ function autoPlace(cs, keep) {
   }
   outsideNames(items.map(it => it.k), by);
   if (P.length) unclash(items.map(it => it.k), [...by.keys()]);
-  spreadNames(items.map(it => it.k), [...by.keys()]);
+  // the finishing touches are left out while layoutPick compares layouts (many of them, and they change little)
+  if (!scoring) { untangle(items.map(it => it.k), by); spreadNames(items.map(it => it.k), [...by.keys()]); }
+}
+let scoring = false;
+// does the segment a–b pass through the box [x0, y0, x1, y1]? (clipped against the box, Liang–Barsky)
+function segHitsBox(a, b, x0, y0, x1, y1) {
+  let t0 = 0, t1 = 1; const dx = b[0] - a[0], dy = b[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
+    if (Math.abs(p) < 1e-9) { if (q < 0) return false; continue; }
+    const r = q / p; if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+  }
+  return t1 - t0 > 1e-6;
+}
+// two segments running along each other (nearly parallel, close and overlapping): their lines would be drawn as one
+function segAlong(a, b, c, d) {
+  const ux = b[0] - a[0], uy = b[1] - a[1], L = Math.hypot(ux, uy), vx = d[0] - c[0], vy = d[1] - c[1], M = Math.hypot(vx, vy);
+  if (L < 1 || M < 1) return false;
+  if (Math.abs(ux * vy - uy * vx) / (L * M) > 0.14) return false;      // more than about 8° apart
+  const ex = ux / L, ey = uy / L, off = q => Math.abs((q[0] - a[0]) * ey - (q[1] - a[1]) * ex), at = q => (q[0] - a[0]) * ex + (q[1] - a[1]) * ey;
+  if (Math.min(off(c), off(d)) > 4) return false;
+  const s0 = Math.min(at(c), at(d)), s1 = Math.max(at(c), at(d));
+  return Math.min(L, s1) - Math.max(0, s0) > 6;
+}
+/* Names stacked straight out from the strands send their lines through the names nearer in, and lines of names side by
+   side can run along one another. Each name laid out now tries places nearby (along and across the helix, at most a
+   little more than a nucleotide away) and keeps the one where its lines pass through fewest other names and run along
+   fewest other lines, and other lines pass through it least; it stays clear of the other names and the nucleotides */
+function untangle(news, by) {
+  const R = resByKey(), all = [...by.keys()].filter(k => S.pos[k] && R.get(k)), mv = new Set(news);
+  if (!news.length || all.length < 2) return;
+  const tg = new Map(all.map(k => [k, [...new Map(by.get(k).map(c => [c.n + c.part, ntPoint(c.n, c.part, c.g)])).values()].filter(Boolean)]));
+  const sz = new Map(all.map(k => [k, labelSize(R.get(k))]));
+  const box = (k, p) => { const z = sz.get(k); return [p[0] - z[0] / 2 - 1, p[1] - z[1] / 2 - 1, p[0] + z[0] / 2 + 1, p[1] + z[1] / 2 + 1]; };
+  // a line leaves the name at its edge: from there to the nucleotide
+  const segs = (k, p) => tg.get(k).map(t => { const z = sz.get(k), dx = t[0] - p[0], dy = t[1] - p[1], s = Math.min(Math.abs(dx) > 1e-6 ? z[0] / 2 / Math.abs(dx) : Infinity, Math.abs(dy) > 1e-6 ? z[1] / 2 / Math.abs(dy) : Infinity, 1);
+    return [[p[0] + dx * s, p[1] + dy * s], t]; });
+  const dna = [];
+  D.nts.forEach((nt, i) => { if (G.where[i]) for (const part of ['P', 'S', 'B']) if (part !== 'P' || nt.hasP) { const q = ntPoint(i, part); if (q) dna.push(q); } });
+  const pos = new Map(all.map(k => [k, S.pos[k].slice()]));
+  const cost = (k, p) => {
+    let c = 0; const mine = segs(k, p), bk = box(k, p);
+    for (const o of all) {
+      if (o === k) continue;
+      const q = pos.get(o), bo = box(o, q);
+      if (Math.abs(q[0] - p[0]) > 400 || Math.abs(q[1] - p[1]) > 400) continue;
+      for (const [a, b] of mine) if (segHitsBox(a, b, ...bo)) c += 10;
+      const theirs = segs(o, q);
+      for (const [a, b] of theirs) { if (segHitsBox(a, b, ...bk)) c += 10; for (const [e, f] of mine) if (segAlong(a, b, e, f)) c += 4; }
+    }
+    return c;
+  };
+  const clear = (k, p) => {
+    const z = sz.get(k);
+    for (const o of all) { if (o === k) continue; const q = pos.get(o), w = sz.get(o);
+      if (Math.abs(q[0] - p[0]) < (z[0] + w[0]) / 2 + 4 && Math.abs(q[1] - p[1]) < (z[1] + w[1]) / 2 + 4) return false; }
+    return dna.every(q => Math.abs(q[0] - p[0]) >= z[0] / 2 + 8 || Math.abs(q[1] - p[1]) >= z[1] / 2 + 8);
+  };
+  const W = DP.W;
+  for (let round = 0; round < 2; round++) for (const k of news) {
+    if (!mv.has(k) || !pos.has(k)) continue;
+    const p0 = pos.get(k), c0 = cost(k, p0); if (c0 === 0) continue;
+    const [u0, v0] = UV(p0); let best = null, bc = c0;
+    for (let du = -1.5 * W; du <= 1.5 * W + 1e-6; du += W / 4) for (const dv of [0, -10, 10, -20, 20]) {
+      if (!du && !dv) continue;
+      // away from the strands rather than into them: v keeps its side
+      const v = v0 + (v0 < 0 ? -1 : 1) * Math.abs(dv) * (dv < 0 ? -1 : 1); if (Math.sign(v) !== Math.sign(v0)) continue;
+      const p = XY(u0 + du, v); if (!clear(k, p)) continue;
+      const c = cost(k, p) + 0.04 * Math.hypot(p[0] - p0[0], p[1] - p0[1]);
+      if (c < bc - 0.5) { bc = c; best = p; }
+    }
+    if (best) pos.set(k, best);
+  }
+  for (const k of news) if (pos.has(k)) S.pos[k] = pos.get(k);
 }
 const NAME_GAP = 14;
 /* Names packed edge to edge are hard to tell apart: where there is room, a name laid out now steps a little away from
@@ -3095,8 +3168,8 @@ function drawPP() {
 
 /* ---------- dragging labels and legends ---------- */
 let drag = null;
-/* Zoom with the wheel (two fingers up and down on a trackpad), a pinch or Ctrl + wheel, about the point under them;
-   move by dragging with the right mouse button, or a finger on the white room (Shift + wheel and sideways swipes still scroll). Dragging a name, line handle or helix handle still moves it */
+/* Zoom and move the view about the point under the pointer (wheel, pinch, trackpad swipe, right / middle / Space drag, one
+   finger on a touch screen); the left button drags names, line handles and helix handles */
 const svgAt = (x, y) => { const svg = $('#map'), p = svg.createSVGPoint(); p.x = x; p.y = y; return p.matrixTransform(svg.getScreenCTM().inverse()); };
 function zoomAt(z, cx, cy) {
   if (!D || !root) return;
@@ -3116,15 +3189,38 @@ function panBy(dx, dy) {
   if (isFig()) { const k = $('#map').getScreenCTM().a || 1; figView.dx -= dx / k; figView.dy -= dy / k; fit(); return; }
   const w = $('#wrap'); w.scrollLeft -= dx; w.scrollTop -= dy;
 }
+/* As in drawing programs: a trackpad's two-finger swipe moves the figure and its pinch (sent as Ctrl + wheel) zooms;
+   a mouse wheel zooms, Shift + wheel moves sideways. Browsers do not say which device sent a wheel event: Chrome and
+   Safari give a trackpad's wheelDeltaY as -3 × deltaY (a mouse notch as ±120), Firefox scrolls a mouse by lines, and a
+   swipe sends sideways steps too; once a swipe is seen, the events right after it count as the same swipe */
+let padUntil = 0;
+function fromPad(e) {
+  const now = performance.now();
+  let pad = e.deltaMode === 0 && (e.wheelDeltaY ? e.wheelDeltaY === -3 * e.deltaY && Math.abs(e.wheelDeltaY) % 120 !== 0 : true);
+  if (e.deltaX && e.deltaMode === 0) pad = true;
+  if (!pad && now < padUntil) pad = true;
+  if (pad) padUntil = now + 250;
+  return pad;
+}
 $('#wrap').addEventListener('wheel', e => {
-  // the wheel (two fingers up and down on a trackpad) zooms: the figure is moved by dragging. Shift + wheel and
-  // sideways swipes still scroll
-  if (e.shiftKey && !e.ctrlKey && !e.metaKey) return;
-  if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-  // a trackpad pinch sends many small steps, a mouse wheel few large ones: about 20 % a notch
-  const dy = e.deltaMode ? e.deltaY * 33 : e.deltaY, k = Math.abs(dy) >= 40 ? 0.0018 : 0.01;
-  e.preventDefault(); zoomAt(zoomNow() * Math.exp(-dy * k), e.clientX, e.clientY);
+  const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1, dx = e.deltaX * k, dy = e.deltaY * k;
+  if (e.ctrlKey || e.metaKey) {
+    // a pinch sends many small steps, Ctrl + a mouse wheel few large ones: about 20 % a notch
+    e.preventDefault(); zoomAt(zoomNow() * Math.exp(-dy * (Math.abs(dy) >= 40 ? 0.0018 : 0.01)), e.clientX, e.clientY); return;
+  }
+  if (fromPad(e)) { e.preventDefault(); padUntil = performance.now() + 250; panBy(-dx, -dy); return; }
+  e.preventDefault();
+  if (e.shiftKey) { panBy(-(dx || dy), 0); return; }
+  zoomAt(zoomNow() * Math.exp(-dy * 0.0018), e.clientX, e.clientY);
 }, {passive: false});
+// Space + left drag moves the figure (the hand of drawing programs); the left button alone still drags names
+let spaceHeld = false;
+addEventListener('keydown', e => {
+  if (e.code !== 'Space' || e.target.closest('input, textarea, select, button, [contenteditable]')) return;
+  e.preventDefault(); if (!spaceHeld) { spaceHeld = true; $('#wrap').classList.add('hand'); }
+});
+addEventListener('keyup', e => { if (e.code === 'Space') { spaceHeld = false; $('#wrap').classList.remove('hand'); } });
+addEventListener('blur', () => { spaceHeld = false; $('#wrap').classList.remove('hand'); });
 // Safari's trackpad pinch
 let gz = 1;
 document.addEventListener('gesturestart', e => { if (e.target.closest && e.target.closest('#wrap')) { e.preventDefault(); gz = zoomNow(); } });
@@ -3157,7 +3253,7 @@ $('#wrap').addEventListener('pointerdown', e => {
   // with a mouse the right (or middle) button moves the view, also over names and handles, since the left button
   // selects and drags; a finger or pen on the white room still moves it
   const mouse = e.pointerType === 'mouse';
-  if (mouse ? e.button !== 2 && e.button !== 1 : item) return;
+  if (mouse ? e.button !== 2 && e.button !== 1 && !(e.button === 0 && spaceHeld) : item) return;
   if (mouse) { e.stopPropagation(); e.preventDefault(); }
   touches.set(e.pointerId, {p: [e.clientX, e.clientY], item: false}); panPrev = {x: e.clientX, y: e.clientY};
   $('#wrap').setPointerCapture(e.pointerId); $('#wrap').style.cursor = 'grabbing';
@@ -3629,8 +3725,8 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
     <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベル・塩基・らせん・線を、どの図の型・見た目の分もすべて消して、自動の配置に戻します（Ctrl+Z で取り消せます）。ほかの設定を変えても手で動かしたものは消えません', 'Clears everything moved by hand (names, labels, nucleotides, helices, lines) in every layout and look, back to the automatic layout (Ctrl+Z undoes). Changing other options keeps what you moved')}">${L('初期状態に戻す', 'Back to the initial layout')}</button></div>
-    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上でホイール（トラックパッドは 2 本指の上下）かピンチでも拡大・縮小できます。右ボタンでドラッグすると図が動きます', 'You can also zoom with the wheel (two fingers up and down on a trackpad) or a pinch on the figure; drag the white background to move it')}"></div>
-    <div class="small">${L('図の上でホイール（2 本指の上下）かピンチで拡大・縮小、右ボタンのドラッグで移動（タッチ画面は白い背景を 1 本指で。Shift + ホイールでスクロール）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'On the figure: wheel (two fingers up and down) or pinch to zoom, drag with the right button to move (on a touch screen, one finger on the white background; Shift + wheel scrolls). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
+    <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で、マウスのホイールかトラックパッドのピンチでも拡大・縮小できます。トラックパッドの 2 本指、右ボタンのドラッグ、スペース + ドラッグで図が動きます', 'You can also zoom with the mouse wheel or a trackpad pinch on the figure; two fingers on a trackpad, a right-button drag or Space + drag move it')}"></div>
+    <div class="small">${L('拡大・縮小：マウスのホイール、トラックパッドのピンチ（Ctrl/⌘ + ホイールでも）。移動：トラックパッドの 2 本指、右ボタン（か中ボタン）のドラッグ、スペースを押しながらドラッグ、Shift + ホイールで横へ（タッチ画面は白い背景を 1 本指で）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'Zoom: the mouse wheel or a trackpad pinch (or Ctrl/⌘ + wheel). Move: two fingers on a trackpad, a right (or middle) button drag, Space + drag, Shift + wheel sideways (on a touch screen, one finger on the white background). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらしたり（Shift で鎖と垂直な向きだけ）、押すと出る ↻ で回したり（対になる塩基のないものだけ、左右 45° まで）できます（素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。らせんの並べ方・折れ・上の鎖・描く二本鎖を切り替えても、手で動かしたものはその見た目ごとに覚えていて、元の見た目に戻すとそのまま戻ります（初めての見た目は自動の配置から）。すべて消すのは「初期状態に戻す」だけです。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only) or, when unpaired, turned up to 45° either way with the ↻ that appears when it is pressed (two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; switching the helix layout, bend, top strand or duplex keeps what was moved with each look and brings it back when you switch back (a look not seen before starts from the automatic layout); only "Back to the initial layout" clears it all.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
