@@ -337,11 +337,16 @@ function buildLadder() {
   // several strands on one side (a nick, a gap, a flap): order them by where their partners sit, not by chain name.
   // The top row runs 5′→3′ left to right and the bottom row is drawn reversed, so a chain listed first on the bottom
   // ends up on the right. Each side is ordered from the other in turn; a couple of rounds settle a staggered pair of nicks
-  const rows = [chs.filter(c => row[c] === 0), chs.filter(c => row[c] === 1)];
-  const lists = () => [rows[0].flatMap(c => byCh.get(c)), rows[1].flatMap(c => byCh.get(c)).reverse()];
+  // a strand with nucleotides missing from the model is ordered piece by piece: in a transcription bubble the
+  // non-template strand pairs upstream and downstream of the RNA, and its disordered middle lets the RNA sit between
+  const pcs = new Map();
+  for (const c of chs) { let k = 0; byCh.get(c).forEach((i, q, L) => { if (q && nts[i].rs - nts[L[q - 1]].rs !== 1) k++; const key = k ? c + '\u0001' + k : c; if (!pcs.has(key)) pcs.set(key, []); pcs.get(key).push(i); }); }
+  const pcRow = key => row[key.split('\u0001')[0]];
+  const rows = [[...pcs.keys()].filter(c => pcRow(c) === 0), [...pcs.keys()].filter(c => pcRow(c) === 1)];
+  const lists = () => [rows[0].flatMap(c => pcs.get(c)), rows[1].flatMap(c => pcs.get(c)).reverse()];
   const order = side => {
     const [t, b] = lists(), x = new Map(); t.forEach((i, k) => x.set(i, k)); b.forEach((i, k) => x.set(i, k));
-    const key = c => { const ps = byCh.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
+    const key = c => { const ps = pcs.get(c).map(i => partner[i]).filter(j => j >= 0).map(j => x.get(j)); return ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : null; };
     const ks = new Map(rows[side].map(c => [c, key(c)]));
     // chains with no partner keep their place at the end
     rows[side].sort((p, q) => ks.get(p) == null ? 1 : ks.get(q) == null ? -1 : side === 0 ? ks.get(p) - ks.get(q) : ks.get(q) - ks.get(p));
@@ -430,8 +435,11 @@ function buildHelices(byCh, dups) {
     let k = 0;
     while (k < L.length) {
       if (hel[L[k]] >= 0) { k++; continue; }
-      let e = k; while (e + 1 < L.length && hel[L[e + 1]] < 0) e++;
-      const run = L.slice(k, e + 1), p = k > 0 ? L[k - 1] : -1, q = e + 1 < L.length ? L[e + 1] : -1;
+      // a run stops where nucleotides are missing from the model (a disordered stretch, as of the non-template strand in
+      // a transcription bubble): the backbone is not drawn across the gap, so the run belongs only to the side it joins
+      const on = (x, y) => nts[y].rs - nts[x].rs === 1;
+      let e = k; while (e + 1 < L.length && hel[L[e + 1]] < 0 && on(L[e], L[e + 1])) e++;
+      const run = L.slice(k, e + 1), p = k > 0 && on(L[k - 1], L[k]) ? L[k - 1] : -1, q = e + 1 < L.length && on(L[e], L[e + 1]) ? L[e + 1] : -1;
       const hp = p >= 0 ? helices[hel[p]] : null, hq = q >= 0 ? helices[hel[q]] : null;
       // after the top strand's 3′ end (on to the right), or the bottom strand's 3′ end (on to the left)
       const outOf = (h, n) => !h ? null : n === lastT(h) && !h.rt.length ? 'rt' : n === lastB(h) && !h.lb.length ? 'lb' : null;
@@ -573,11 +581,12 @@ function segLinks() {
     while (j < L.length && isLink(L[j])) { run.push(L[j]); j++; }
     if (j >= L.length || !segOf.has(L[j])) continue;
     const y = L[j], chain = [x, ...run, y];
-    // only a strand that really runs on (no missing nucleotides) is joined
-    if (chain.some((n, q) => q && nts[n].rs - nts[chain[q - 1]].rs !== 1)) continue;
+    // across nucleotides missing from the model (residue numbers jump) the strand still runs on: it is joined by a
+    // dashed line (gap), and is not taken as a reason to stack the two helices end to end
+    const gap = chain.some((n, q) => q && nts[n].rs - nts[chain[q - 1]].rs !== 1);
     const a = segOf.get(x), b = segOf.get(y); if (a === b && !run.length) continue;
     const wx = G.where[x], wy = G.where[y];
-    out.push({x, y, run, a, b, sa: wx.row === 0 ? 'R' : 'L', sb: wy.row === 0 ? 'L' : 'R'});
+    out.push({x, y, run, a, b, gap, sa: wx.row === 0 ? 'R' : 'L', sb: wy.row === 0 ? 'L' : 'R'});
   }
   G.segOf = segOf;
   return (G.segLinks = out);
@@ -608,7 +617,7 @@ function tidyPlace(st, force) {
   const half = segs.map((g, i) => E + 24 + Math.ceil(al[i] / 2 / Math.max(len[i], 3 * W)) * ac[i]);
   // stacking: joins across at most one nucleotide, the shortest first, one helix on each end
   const nb = segs.map(() => ({})), uf = segs.map((_, i) => i), find = i => uf[i] === i ? i : (uf[i] = find(uf[i]));
-  links.filter(l => l.a !== l.b && main[l.a] && main[l.b] && l.run.length <= 1)
+  links.filter(l => l.a !== l.b && !l.gap && main[l.a] && main[l.b] && l.run.length <= 1)
     .sort((p, q) => p.run.length - q.run.length || (len[q.a] + len[q.b]) - (len[p.a] + len[p.b]))
     .forEach(l => {
       if (nb[l.a][l.sa] || nb[l.b][l.sb] || find(l.a) === find(l.b)) return;
@@ -2042,10 +2051,20 @@ function drawNA(gDNA, cs) {
   // backbone: C3′ of one sugar – phosphate – C5′ of the next
   const pt = p => p.map(x => x.toFixed(1)).join(',');
   for (const [ch, list] of G.byCh) {
-    let path = '';
+    let path = '', dash = '';
     list.forEach((n, k) => {
       if (!G.where[n]) return;
-      const prev = list[k - 1], linked = prev !== undefined && G.where[prev] && nts[n].rs - nts[prev].rs === 1;
+      const prev = list[k - 1], near = prev !== undefined && G.where[prev], linked = near && nts[n].rs - nts[prev].rs === 1;
+      // nucleotides missing from the model between two of the strand (residue numbers jump): the strand is joined by a
+      // dashed line, drawing nothing that is not in the structure
+      if (near && !linked) {
+        const leg = G.legs && G.bendPlan && G.legs.get(`${prev}>${n}`);
+        // on one ladder, a gap spanning other columns (the RNA of a transcription bubble) runs just outside the
+        // phosphates, so it does not lie on the backbone of the strand drawn there
+        const wp = G.where[prev], wn = G.where[n], sg = wn.row === 0 ? -1 : 1, d = wn.row === 0 ? 1 : -1, vo = sg * (vPho() + DP.W * 0.45);
+        const out = !leg && wp.row === wn.row && Math.abs(wn.c - wp.c) > 1 ? ` L${pt(XY((wp.c + d / 2) * DP.W, vo))} L${pt(XY((wn.c - d / 2) * DP.W, vo))}` : '';
+        dash += ` M${pt(sugarCorner(prev, 3))}${leg ? leg.map(q => ` L${pt(XY0(q[0], q[1]))}`).join('') : out} L${pt(dpPoint(n, 'P'))}`;
+      }
       if (linked) {
         // across a bend that steps aside, the backbone runs out of one arm and into the other at right angles
         const ka = armAt(G.where[prev].c * DP.W), kb = armAt(G.where[n].c * DP.W), b = G.bendPlan && G.bendPlan[Math.min(ka, kb)];
@@ -2065,6 +2084,7 @@ function drawNA(gDNA, cs) {
       if (nts[n].p3 || touched.has(n + 'P3')) path += ` M${pt(sugarCorner(n, 3))} L${pt(dpPoint(n, 'P3'))}`;
     });
     if (path) el('path', {d: path.trim(), fill: 'none', ...bbS, id: `backbone-${ch}`}, gLink);
+    if (dash) el('path', {d: dash.trim(), fill: 'none', ...bbS, 'stroke-dasharray': '4 3', id: `backbone-gap-${ch}`}, gLink);
   }
   // base pairs: Watson–Crick as two (A·T) or three (G·C) short lines, other kinds as one coloured line
   D.pairs.forEach(([i, j, t]) => {
@@ -3887,7 +3907,7 @@ function panel() {
   const naLay = isLig() || isPP() ? '' : `
     ${G.dups.length > 1 ? `<div class="r"><span class="l">${L('描く二本鎖', 'Duplex')}</span><select id="oDup">${G.dups.map((d, i) => `<option value="${i}"${i === o.dup ? ' selected' : ''}>${esc(d.join(' / '))}</option>`).join('')}</select></div>` : ''}
     ${G.nHel > 1 ? `<div class="r" title="${L('塩基対が積み重なった区間（らせん）ごとに短いはしごにして、構造での位置と向きに合わせて 1 枚に並べます。ステムループ、3 方向の接合、ガイド RNA と標的 DNA（Cas9 など）のように、2 本の鎖の 1 本のはしごでは描けないときに使います。展開図だけ', 'Each run of stacked base pairs (a helix) becomes a short ladder of its own, placed and turned as in the structure, all in one figure: for stem-loops, three-way junctions, a guide RNA with its target DNA (Cas9) and other cases one ladder of two strands cannot show. Unrolled views only')}"><span class="l">${L('らせんの分け方', 'Split')}</span><select id="oMulti"><option value="one"${G.segs ? '' : ' selected'}>${L('分けない', 'None')}</option><option value="multi"${G.segs ? ' selected' : ''}>${L(`らせんごと（${G.nHel} 本）`, `By helix (${G.nHel})`)}</option></select></div>
-    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? '鎖の対が輪になる分岐（四方向など）なので らせんごと' : NA_DLOOP && !G.clash ? 'D ループ（二本鎖の途中に別の鎖が対をつくる）なので らせんごと' : '1 本では描けない対があるため らせんごと') : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? 'by helix: strands paired round in a ring (a four-way junction, for example)' : NA_DLOOP && !G.clash ? 'by helix: a D-loop, another strand pairing inside a duplex' : 'by helix: some pairs do not fit one ladder') : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
+    <div class="small">${L('ふつうの二本鎖は「分けない」。RNA のステム・ループや、3 本以上の鎖が対をつくる分岐（三方向・四方向など）は「らせんごと」が見やすくなります。', 'A plain duplex: none. RNA stem-loops and junctions where three or more strands pair (three- or four-way): by helix is clearer. ')}${o.multi == null ? L(`最初は構造から自動で選んでいます（${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? '鎖の対が輪になる分岐（四方向など）なので らせんごと' : NA_DLOOP && !G.clash ? 'D ループ・R ループ・転写バブル（二本鎖の途中に別の鎖が対をつくる）なので らせんごと' : '1 本では描けない対があるため らせんごと') : '1 本のはしごで描けるため 分けない'}）。`, `Chosen from the structure at first (${G.segs ? (NA_DLOOP === 'ring' && !G.clash ? 'by helix: strands paired round in a ring (a four-way junction, for example)' : NA_DLOOP && !G.clash ? 'by helix: a D-loop, R-loop or transcription bubble, another strand pairing inside a duplex' : 'by helix: some pairs do not fit one ladder') : 'none: one ladder can show it'}).`) : ''}</div>` : ''}
     ${G.segs ? `<div class="r"><span class="l">${L('らせんの配置', 'Helix layout')}</span><select id="oSegDir" title="${L('平行に並べる：らせんをすべて平行にし、そのままつながるらせんは端どうしを積み重ね、ほかは構造で置かれる側に並べます。らせんの間の鎖は直角に折れる線で、その上に 1 本鎖の塩基を置きます。構造に合わせる：位置と向きを構造の投影から決め、間は直線でつなぎます', 'Parallel: all helices parallel, a helix the strand runs straight on into stacked end to end, the others in rows on the side the structure puts them; strands between helices drawn as lines with right-angle corners, with their unpaired nucleotides along them. As in the structure: places and directions from the structure, joined by straight lines')}"><option value="tidy"${(o.segDir || 'tidy') === 'tidy' ? ' selected' : ''}>${L('平行に並べて直角の線でつなぐ', 'Parallel, joined with right angles')}</option><option value="struct"${o.segDir === 'struct' ? ' selected' : ''}>${L('構造に合わせる', 'As in the structure')}</option><option value="flat"${o.segDir === 'flat' ? ' selected' : ''}>${L('構造の位置で、向きだけそろえる', 'As in the structure, one direction')}</option></select></div>
     ${segTidy() ? `<div class="r" title="${L('平行に並べるとき、積み重ねないらせんを置く側。構造の側：構造で置かれている側（図の上下が構造に近い）。鎖の出る側：つなぐ鎖がらせんを出ていく側（線がらせんをまたぎにくい）', 'With parallel helices, the side the helices not stacked go on. Structure: the side the structure puts them (closer to the structure). Strand: the side the joining strand leaves from (lines cross the helices less)')}"><span class="l">${L('横に置く側', 'Side')}</span><select id="oSegSide"><option value="struct"${segSideOf() === 'struct' ? ' selected' : ''}>${L('構造の側', 'As in the structure')}</option><option value="strand"${segSideOf() === 'strand' ? ' selected' : ''}>${L('鎖の出る側', 'Where the strand leaves')}</option></select></div>
     <div class="r" title="${L('らせんの組ごとに、向き（反転するか）と置く側を全通り試し、残基名・相互作用の線・らせんをつなぐ線の重なりや交差がいちばん少ないものを選びます。外すと、つなぐ線が短くなる置き方だけで決めます', 'For each group of helices, every direction (turned round or not) and side is tried, and the one with the fewest overlaps and crossings of names, interaction lines and joining lines is kept. Untick to place by the shortest joining lines only')}"><label><input type="checkbox" id="oSegOpt"${o.segOpt !== false ? ' checked' : ''}> ${L('重なりの少ない置き方を選ぶ', 'Pick the clearest layout')}</label></div>
