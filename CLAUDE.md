@@ -78,7 +78,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   with the arm (boxes: `labAng`, drawn with rotate, clipped by `lineEnds(…, ang)`, kept apart in their own frame by `labGap`/`labClear`;
   `labBox`/`labSize` give page bounds); the split choice `#oMulti` (らせんの分け方: 分けない | らせんごと) is a select one | multi (buttons); before that `untangle` tries places within about a
   nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
-  `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
+  `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); switching the name style between text and boxes (`restyle`) carries the figure over: each name's centre is read on its arm's straight helix (`keepArms`, `armLocal`), scaled by the column width, put back with `bendArm` by `carryApply` (called in `drawDp`/`drawLadder` before names are laid out; then `unclash`), and the hand edits, `movedK` and the `layoutPick` choice (`carry.pick`) replace the other layout's; legends are laid out anew unless moved by hand; labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small

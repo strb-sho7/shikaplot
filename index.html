@@ -796,6 +796,8 @@ function layoutPick(lay) {
   const sig = [o.kind, segSideOf(), DP.W, vPho(), o.font, nRot(), o.nameTurn, o.place, o.resLab, o.sseTag, o.chainTag, o.lanes, G.segs.map(g => g.c0 + ':' + g.c1).join(','), [...new Set(cs.map(c => c.r + '>' + c.n))].sort().join(',')].join('|');
   let h = 0; for (let k = 0; k < sig.length; k++) h = (h * 31 + sig.charCodeAt(k)) | 0;
   const store = (S.segPick ||= {}), had = store[o.kind];
+  // names carried over from the other name style keep the helices turned as they were there
+  if (carry && carry.pick) { store[o.kind] = {key: h, f: carry.pick}; return new Map(carry.pick); }
   if (had && had.key === h) return new Map(had.f);
   lay(); let cur = new Map(G.tidyCh), best = layoutScore(lay(cur));
   const order = G.tidyOrder.slice();
@@ -1307,7 +1309,7 @@ function placeMissing(cs) {
   }
 }
 function drawLadder() {
-  ladderSizes(); G.bendPlan = bendPlan();
+  ladderSizes(); G.bendPlan = bendPlan(); if (carry) carryApply();
   const R = resByKey(), cs = shownContacts(), br = bridges(cs), csP = withBridges(cs, br);
   autoPlace(csP, true); placeMissing(csP);
   const gLines = el('g', {id: 'interactions'}, root), gDNA = el('g', {id: 'DNA'}, root), gLab = el('g', {id: 'residues'}, root);
@@ -2159,7 +2161,7 @@ function drawNA(gDNA, cs) {
 }
 function drawDp() {
   DOMS = parseDomains();
-  dpSizes(); G.bendPlan = bendPlan();
+  dpSizes(); G.bendPlan = bendPlan(); if (carry) carryApply();
   const R = resByKey(), cs = shownContacts();
   const br = bridges(cs), csP = withBridges(cs, br);
   autoPlaceDp(csP, true); placeMissing(csP);
@@ -3767,6 +3769,39 @@ addEventListener('keydown', e => {
 const kindDir = () => isAx() ? 'axis' : vert() ? 'V' : 'H';
 const nameSty = () => isDp() ? 'text' : S.opt.style === 'fill' ? 'fill' : S.opt.style === 'text' ? 'text' : 'box';
 const unrolledKind = (dir, sty) => sty === 'text' ? (dir === 'V' ? 'dpV' : 'dpH') : (dir === 'V' ? 'ladderV' : 'ladder');
+/* Changing only how names look (text ⇄ boxes) keeps the figure: each name keeps its place, read as the centre of
+   its name by column and distance from the helix (the columns of the two differ in width), and the hand edits and
+   the helix arrangement of the layout left are taken over by the other, replacing what it had */
+let carry = null;
+function restyle(k) {
+  const o = S.opt, k0 = o.kind, R = resByKey(), cen = {}, keep = {}, hand = new Set(movedOf()), arm = keepArms();
+  for (const [key, p] of Object.entries(S.pos)) {
+    const r = R.get(key);
+    // legends are laid out by each style on its own; one moved by hand keeps its place on the page
+    if (!r && !key.startsWith('__end:')) { if (hand.has(key)) keep[key] = p.slice(); continue; }
+    // read on the straight helix of the arm (helix) the name goes with, as a helix drag does: a name far out at the
+    // side could otherwise be read against another helix
+    const b = r ? labBox(r, p) : [0, 0, 0, 0], c = pageUV([p[0] + (b[0] + b[2]) / 2, p[1] + (b[1] + b[3]) / 2]), k = arm[key] ? arm[key].k : 0;
+    cen[key] = {k, uv: k ? armLocal(...c, k) : c};
+  }
+  for (const h of ['bendAdj', 'segAdj', 'routeAdj', 'ntAdj']) { const m = (S[h] ||= {}); if (m[k0] != null) m[k] = JSON.parse(JSON.stringify(m[k0])); else delete m[k]; }
+  (S.movedK ||= {})[k] = (S.movedK[k0] || []).slice();
+  const pk = (S.segPick || {})[k0];
+  carry = {cen, W: DP.W, pick: pk ? pk.f : null};
+  S.posK[k0] = S.pos; o.kind = k; S.pos = S.posK[k] = keep; panel(); redraw();
+}
+// called by drawDp / drawLadder once the helices are placed for the new sizes, before names are laid out
+function carryApply() {
+  const R = resByKey(), keys = [], hand = new Set(movedOf());
+  for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {
+    const c = XY0(...bendArm(u * DP.W / carry.W, v, Math.min(k, (G.bendPlan || []).length))), r = R.get(key); let p = c.slice();
+    if (r) { if (!hand.has(key)) keys.push(key); for (let i = 0; i < 3; i++) { const b = labBox(r, p); p = [c[0] - (b[0] + b[2]) / 2, c[1] - (b[1] + b[3]) / 2]; } }
+    S.pos[key] = p;
+  }
+  carry = null;
+  // boxes are larger than text: only names that now overlap are moved apart
+  unclash(keys, Object.keys(S.pos), isDp() ? nameBox : null);
+}
 function setKind(k) { const o = S.opt; if (k === o.kind) return; S.posK[o.kind] = S.pos; o.kind = k; S.pos = S.posK[k] || {}; panel(); redraw(); }
 function panel() {
   const side = $('#side');
@@ -3993,7 +4028,7 @@ $('#side').addEventListener('change', e => {
   switch (t.id) {
     case 'oKind': return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
     case 'oNameSty': { o.nameSty = t.value; if (t.value !== 'text') o.style = t.value;
-      const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return setKind(k); panel(); return redraw(); }
+      const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return restyle(k); panel(); return redraw(); }
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
     case 'oBend': if (!switchLook(() => { o.bend = !!t.value; if (t.value) o.bendMode = t.value; })) { S.bendAdj = {}; relayoutUnrolled(); } panel(); return redraw();
