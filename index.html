@@ -3816,8 +3816,21 @@ function restyle(k) {
   carry = {cen, W: DP.W, pick: pk ? pk.f : null};
   S.posK[k0] = S.pos; o.kind = k; S.pos = S.posK[k] = keep; panel(); redraw();
 }
+/* A change to what boxed names say (secondary-structure tag, chain tag, name format) keeps their layout: each box
+   keeps its centre and only those that now overlap are moved apart, instead of laying every name out again, which
+   spreads wider boxes far out. Text names (packed in columns, which handle wider names well) and other views lay
+   out again as before */
+function keepNames(change, again) {
+  if (!isLad()) { change(); if (again) relayout(); return redraw(); }
+  const pk = (S.segPick || {})[S.opt.kind];
+  change(); carry = {same: true, pick: pk ? pk.f : null}; redraw();
+}
 // called by drawDp / drawLadder once the helices are placed for the new sizes, before names are laid out
 function carryApply() {
+  if (carry.same) {
+    const R = resByKey(), hand = new Set(movedOf()), keys = Object.keys(S.pos).filter(k => R.get(k) && !hand.has(k));
+    carry = null; unclash(keys, Object.keys(S.pos), null); return;
+  }
   const R = resByKey(), keys = [], hand = new Set(movedOf());
   for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {
     const c = XY0(...bendArm(u * DP.W / carry.W, v, Math.min(k, (G.bendPlan || []).length))), r = R.get(key); let p = c.slice();
@@ -4062,7 +4075,7 @@ $('#side').addEventListener('change', e => {
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
-    case 'oSseTag': o.sseTag = t.checked; relayout(); return redraw();
+    case 'oSseTag': return keepNames(() => { o.sseTag = t.checked; }, true);
     case 'oPpEven': o.ppEven = t.checked; return redraw();
     case 'oNtNum': o.ntNum = t.value; relayout(); return redraw();
     case 'oNtFill': o.ntFill = t.value; return redraw();
@@ -4100,8 +4113,8 @@ $('#side').addEventListener('change', e => {
     case 'oLet': o.letters = t.checked; return redraw();
     case 'oLanes': o.lanes = +t.value; relayout(); return redraw();
     case 'oMinIx': o.minIx = Math.max(0, +t.value || 0); relayout(); return redraw();
-    case 'oFmt': o.fmt = t.value; panel(); return redraw();
-    case 'oTag': o.chainTag = t.value; return redraw();
+    case 'oFmt': keepNames(() => { o.fmt = t.value; }); return panel();
+    case 'oTag': return keepNames(() => { o.chainTag = t.value; });
     case 'oSty': o.style = t.value; return redraw();
     case 'oFont': o.font = +t.value; if (isDp()) relayout(); return redraw();
     case 'oLeg': o.legend = t.checked; return redraw();
