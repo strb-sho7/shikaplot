@@ -102,7 +102,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   read on the straight helix (`unbent(f)`). Graph views: `autoPlaceDp` limits each name to its arm (`cornerLim`: inside
   a bend, its side of the halving line; `pack1D` takes `lo`/`hi`), and `drawDp` turns names with their arm (`turnAt`),
   flipped by 180° where they would read upside down.
-- Flipped-out bases: `flipFound()` (cached on D as `__flip`, n → Å; unpaired, Watson–Crick pairs on both sides within 5 nt, base centre `xb` ≥ `FLIP_MIN` (10 Å) from the axis of the C1′ midpoints of those pairs (`mainAxes`), or C1′ ≥ `FLIP_C1` (11 Å) when there is no base; nothing for data without `xb`), `flipShown(n)` (`S.opt.flipOut`, `#oFlip`; not loop or linker nucleotides): `ntUV` mirrors the nucleotide across its phosphate line; `flipAny()` widens `dpBase()` and the first name row of `autoPlace` (`g0`); the nucleotide title and `draftText` give the distance.
+- Flipped-out bases: `flipFound()` (cached on D as `__flip`, n → Å; unpaired, Watson–Crick pairs on both sides within 5 nt, base centre `xb` ≥ `FLIP_MIN` (10 Å) from the axis of the C1′ midpoints of those pairs (`mainAxes`), or C1′ ≥ `FLIP_C1` (11 Å) when there is no base; nothing for data without `xb`), `flipShown(n)` (`S.opt.flipOut`, `#oFlip`; not loop or linker nucleotides): `ntUV` mirrors the nucleotide across its phosphate line; names get the room beyond it only near it: `flipRoom(side, u, half, n, step)` (on that side within 1.5 columns, rows not already beyond `flipReach()`) is added in `autoPlaceDp` (from `dpBase0()`) and in `autoPlace`'s `dOf`; `dpBase()` (= `dpBase0()` + the room when `flipAny()`) is kept for `placeMissing` and the centre line; the nucleotide title and `draftText` give the distance.
 - Junction detection in `buildLadder`: `NA_DLOOP` = true for a D-loop, 'ring' for strands paired round in a ring (four-way junction); either makes the split default to by helix (`oMulti` is offered only when `G.nHel` > 1).
 - Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
@@ -159,7 +159,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   struct / step; 'right' and the typed angle (`bendAng`) still work for old layouts and are shown only when set. The
   angle being set is drawn beside the pointer during a bend drag (`drag.at`, class `ui`).
 - Panel: tabs `fig`, `ix`, `prot`, `nuc`/`lig` (`ptab`, kept in localStorage `shikaplot_tab`); width bar `#sbar`
-  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, applied to `DP` in `drawDp`),
+  (`shikaplot_sideW`). Options added: `sz` (graph-view size factors P, S, B, W, A, and N: the gap to the names alone, `DP.gap` and `autoPlace`'s `NAME_GAP`; applied to `DP` in `drawDp`),
   `linesTop` (interaction lines moved over the nucleic acid in `draw()`), `palP` / `palN` (palettes `PALS`, as in ShikaMol),
   `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
@@ -237,9 +237,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 ## Plans (not started)
 
 - Ligand diagrams, next steps: an optional 2D layout from RDKit.js for crowded ligands (ask the owner first);
-  formal charges; several ligand copies or a ligand with a cofactor in one figure.
+  formal charges on the ligand (`chemLayout` takes a `charge` function; side chains pass `AA_Q`, `drawLig` passes none yet).
+  A ligand with a cofactor or ions in one figure is done (ShikaMol's `#dnaMapWith`, `lig.parts`).
 - Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
-- Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
+- Multi-strand nucleic acids: checked with stem-loops (1EHZ), a D-loop (7JY7), a Cas9 R-loop (5F9R), a transcription bubble
+  (6ALH) and a four-way junction (3CRX). Not tried yet: other CRISPR systems (Cas12a), primer/template, helicase Y-forks.
 - Left for later (the owner does not expect to use them as figures for now): triple helices and G-quadruplexes (a nucleotide
   has one partner in the data, so Hoogsteen third strands and tetrads are lost; 1BWG, 143D, 1KF1), and very large RNAs
   (the 50S subunit 1FFK did not finish in 3 minutes; where the time goes is not known).
