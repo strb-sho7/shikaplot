@@ -41,7 +41,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   `shikamol()`, `ask()` with postMessage `sp: load | with | analyze`), which reuses or adds an interface-table row there and returns the data. `D.ana` (row number, title, cut, areas) names
   that ShikaMol analysis; `anaNote()` shows it in the panel footer. `#srcCut` is ShikaMol's shared contact criterion (localStorage `pdv_crit2`, key `cont`, default 4.0 Å, 3–6).
   "3D を ShikaMol で見る" opens ShikaMol in a tab (`?pdb=` or the file handed over at `#shikaplot-open-structure`).
-- Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P) and `xc1` (C1′)),
+- Data (`v: 2`): `nts` (nucleotides: chain, number, base, `hasP`, `p3`, coordinates `xp` (P), `xc1` (C1′) and `xb` (centre of the base rings, missing for an abasic site and in older data)),
   `pairs` (`[i, j, 'wc'|'hg'|'other']`), `res` (residues with `ss` and `sse`, e.g. `H4`), `contacts`
   (residue key, nucleotide index, `part` P/P3/S/O2/B, groove `g` M/m, type `t`, distance, atom names, residue-side
   atom coordinates `xr`), `colors`, `crit`, `cut`. Metal ions in `res` carry `ion` (element); `mlinks`
@@ -72,7 +72,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
   `kindDir`) and the name style `#oNameSty` text | box | fill (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
   with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates and `spreadNames` moves
-  names laid out now up to `SPREAD_MAX` apart where there is room; before that `untangle` tries places within about a
+  names laid out now up to `SPREAD_MAX` apart where there is room; name angles: `nRot()` (flat | diag | up, `S.opt.nameRot` shared by all
+  styles, else text keeps `rot` and boxes are flat; flat in the vertical map), `S.opt.nameTurn` page (default) | arm: names on turned
+  arms stay level (text laid out as in the other map where the arm is about a quarter turn: `pageVert`, `outNeg`, `dpExt(r, eV)`) or turn
+  with the arm (boxes: `labAng`, drawn with rotate, clipped by `lineEnds(…, ang)`, kept apart in their own frame by `labGap`/`labClear`;
+  `labBox`/`labSize` give page bounds); the split choice `#oMulti` (らせんの分け方: 分けない | らせんごと) is a select one | multi (buttons); before that `untangle` tries places within about a
   nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
   `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); labels the user dragged are kept
   when options change (`S.movedK`, `relayout()`).
@@ -98,6 +102,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   read on the straight helix (`unbent(f)`). Graph views: `autoPlaceDp` limits each name to its arm (`cornerLim`: inside
   a bend, its side of the halving line; `pack1D` takes `lo`/`hi`), and `drawDp` turns names with their arm (`turnAt`),
   flipped by 180° where they would read upside down.
+- Flipped-out bases: `flipFound()` (cached on D as `__flip`, n → Å; unpaired, Watson–Crick pairs on both sides within 5 nt, base centre `xb` ≥ `FLIP_MIN` (10 Å) from the axis of the C1′ midpoints of those pairs (`mainAxes`), or C1′ ≥ `FLIP_C1` (11 Å) when there is no base; nothing for data without `xb`), `flipShown(n)` (`S.opt.flipOut`, `#oFlip`; not loop or linker nucleotides): `ntUV` mirrors the nucleotide across its phosphate line; `flipAny()` widens `dpBase()` and the first name row of `autoPlace` (`g0`); the nucleotide title and `draftText` give the distance.
+- Junction detection in `buildLadder`: `NA_DLOOP` = true for a D-loop, 'ring' for strands paired round in a ring (four-way junction); either makes the split default to by helix (`oMulti` is offered only when `G.nHel` > 1).
 - Several helices (`G.segs`; `S.opt.multi`, default on only when `buildLadder` finds a strand paired with itself or an odd
   ring of strands, `G.clash`; box `#oMulti` shown when `G.nHel` > 1): `buildHelices` (helices grown from stacked pairs, `step`
   across ≤ `SEG_LOOSE` unpaired and across a nick; hairpin loops and single-stranded runs into `lt`/`lb`/`rt`/`rb` of a helix;
@@ -109,7 +115,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (stacks of helices joined across ≤ 1 nt, then rows (`lanes`) on the structure's side or, with `S.opt.segSide` strand, the side the strand leaves from, flip and shift by cost;
   room from the names), `segRoutes` (right-angle lines kept off helix boxes, linker nucleotides placed on them, corners in
   `G.legs` keyed `x>y`, drawn by `drawNA`; linker segments have no handles and their names in `drawDp` are not turned). Then
-  `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}), `segPlan` turns absolute placements into bend entries with `seg: true` (used
+  `segPlace` (+ `S.segAdj[kind][k]` {dx, dy, th}; a placement may carry `m: -1`, the helix drawn as its mirror image: only for a D-loop, `NA_DLOOP` set in `buildLadder` when a strand's pairs with one partner lie inside those with another; it also makes the split and `segSideOf()` default to by helix / strand; `tidyPlace` then tries ways 0–7, mirror = bit 4, and bend entries carry `mr: -1`, read by `bendStep`, `armLocal`, `unbendUV`), `segPlan` turns absolute placements into bend entries with `seg: true` (used
   by `bendPlan`; `unbendUV` then picks the nearest helix axis; corners, steps and bend text skip them). Handles `segHandles`
   (`__seg:<k>:m|r`; the first helix gets ✥ only), `segResetArm`, `#bSegReset`. The first helix is the frame the others are placed in:
   dragging it (`segMoveFirst`, placements kept in `G.segP`) moves the others the opposite way and shifts the drawing back on
@@ -234,5 +240,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   formal charges; several ligand copies or a ligand with a cofactor in one figure.
 - Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
 - Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
+- Left for later (the owner does not expect to use them as figures for now): triple helices and G-quadruplexes (a nucleotide
+  has one partner in the data, so Hoogsteen third strands and tetrads are lost; 1BWG, 143D, 1KF1), and very large RNAs
+  (the 50S subunit 1FFK did not finish in 3 minutes; where the time goes is not known).
 - Renaming secondary-structure elements (α2 etc.) to match the literature.
 - Licence: not chosen yet; ask the owner.
