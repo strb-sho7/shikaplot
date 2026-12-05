@@ -1455,14 +1455,21 @@ const isLad = () => S.opt.kind === 'ladder' || S.opt.kind === 'ladderV';
    arms beyond each bend are turned about a pivot on the inner edge of the duplex (G.bendPlan, from bendPlan()), so
    everything placed through XY bends with them and the inner edge does not overlap; UV undoes it for placement */
 const XY0 = (u, v) => vert() ? [v, u] : [u, v];
+/* Several helices: the bend entries place every helix relative to the first (segPlanOf), which is drawn as the frame.
+   The first helix's own placement (G.segP[0]: unturned at its own columns unless turned or moved by hand) then places
+   that frame on the page, so turning the first helix turns it alone and the others stay where they are on the page,
+   as the joining lines (segRoutes, from the placements) do */
+function frame0() { const s = G && G.segs && G.segP && G.segP[0]; return s && (s.th || s.x !== s.u0 || s.y) ? s : null; }
+function frOut(u, v) { const s = frame0(); if (!s) return [u, v]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), du = u - s.u0; return [s.x + du * c - v * sn, s.y + du * sn + v * c]; }
+function frIn(x, y) { const s = frame0(); if (!s) return [x, y]; const c = Math.cos(s.th || 0), sn = Math.sin(s.th || 0), dx = x - s.x, dy = y - s.y; return [s.u0 + dx * c + dy * sn, -dx * sn + dy * c]; }
 function bendUV(u, v) {
-  const P = G && G.bendPlan; if (!P || !P.length) return [u, v];
+  const P = G && G.bendPlan; if (!P || !P.length) return frOut(u, v);
   let x = u, y = v;
   for (let k = P.length - 1; k >= 0; k--) {
     const b = P[k]; if (u <= b.up) continue;
     [x, y] = bendStep(b, x, y);
   }
-  return [x, y];
+  return frOut(x, y);
 }
 // one bend applied to a point of the arm after it: turned about the pivot, then moved by the shift (tu, tv)
 function bendStep(b, x, y) {
@@ -1471,7 +1478,7 @@ function bendStep(b, x, y) {
 }
 // the inverse of bendArm: a page point (in u, v before the swap of on-end views) in the frame of arm k
 function armLocal(x, y, k) {
-  let a = x, b = y;
+  let [a, b] = frIn(x, y);
   for (let j = 0; j < k; j++) { const q = G.bendPlan[j], dx = a - (q.tu || 0) - q.up, dy = b - (q.tv || 0) - q.vp, c = Math.cos(-q.phi), sn = Math.sin(-q.phi); a = q.up + dx * c - dy * sn; b = q.vp + (dx * sn + dy * c) * (q.mr || 1); }
   return [a, b];
 }
@@ -1494,9 +1501,7 @@ function segHandles(parent) {
   G.segs.forEach((g, k) => {
     if (g.link) return;
     const u0 = (g.c0 + g.c1) / 2 * DP.W;
-    // the first helix is always drawn straight (the frame of the others), so it moves but does not turn: turned, it
-    // would spring back straight at the drop and the rest would turn instead
-    for (const [m, u, t] of [['m', u0, '✥'], ...(k ? [['r', Math.max(g.c1 * DP.W, (g.loopU || 0) - 0.6 * DP.W) + 1.4 * DP.W, '↻']] : [])]) {
+    for (const [m, u, t] of [['m', u0, '✥'], ['r', Math.max(g.c1 * DP.W, (g.loopU || 0) - 0.6 * DP.W) + 1.4 * DP.W, '↻']]) {
       const q = XY0(...bendArm(u, 0, k));
       const h = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__seg:${k}:${m}`}, parent);
       el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, h);
@@ -1525,7 +1530,7 @@ function segHandles(parent) {
   }
 }
 // a point drawn as part of arm k (0 = before the first bend), whichever side of the bends its u is on
-function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [x, y] = bendStep(G.bendPlan[j], x, y); return [x, y]; }
+function bendArm(u, v, k) { let x = u, y = v; for (let j = k - 1; j >= 0; j--) [x, y] = bendStep(G.bendPlan[j], x, y); return frOut(x, y); }
 const armAt = u => ((G && G.bendPlan) || []).filter(b => u > b.up).length;
 // XY on a given arm, for shapes that must not be split by a bend running through them
 const XYk = (u, v, k) => (G && G.bendPlan && G.bendPlan.length) ? XY0(...bendArm(u, v, k)) : XY(u, v);
@@ -1587,8 +1592,8 @@ function ntUV(n, u, v) {
 const ntMoved = n => !!((G.loopT && G.loopT[n]) || ntOff(n) || flipShown(n));
 function NX(n, u, v) { return ntMoved(n) ? XYk(...ntUV(n, u, v), ntArm(n)) : XY(u, v); }
 function NXk(n, u, v, k) { return XYk(...ntUV(n, u, v), k); }
-function unbendUV(x, y) {
-  const P = G && G.bendPlan; if (!P || !P.length) return [x, y];
+function unbendUV(x0, y0) {
+  const [x, y] = frIn(x0, y0), P = G && G.bendPlan; if (!P || !P.length) return [x, y];
   // A point may land in the region of two arms (inside a bend, both arms' rows reach into the corner): it belongs to
   // the arm whose ends it is furthest from, which splits the corner along the line halving it
   let best = null;
@@ -3516,7 +3521,7 @@ function keepArms() {
     if (q.startsWith('a:')) continue;
     let k = byRes.has(q) ? colArm(byRes.get(q)) : q.startsWith('__end:') ? endArm(q) : null;
     if (k == null) k = q.startsWith('__') ? 0 : armAt(UV(v)[0]);     // legends and notes stay where they are
-    out[q] = {uv: k ? armLocal(...pageUV(v), k) : pageUV(v), k: Math.min(k, P.length)};
+    out[q] = {uv: armLocal(...pageUV(v), k), k: Math.min(k, P.length)};
   }
   return out;
 }
@@ -3560,7 +3565,7 @@ $('#map').addEventListener('pointerdown', e => {
   if (k.startsWith('__seg:')) {
     const [, si, m] = k.split(':'), i = +si, now = performance.now();
     // the first helix is where the others are placed from: two quick presses on it put every helix back
-    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (i) segResetArm(i); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); } e.preventDefault(); return; }
+    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (i || m === 'r') segResetArm(i); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); } e.preventDefault(); return; }
     bendReset.i = k; bendReset.t = now;
     const keep = keepArms();
     const g0 = G.segs[i], c = bendArm((g0.c0 + g0.c1) / 2 * DP.W, 0, i);
@@ -3635,7 +3640,8 @@ window.addEventListener('pointermove', e => {
   }
   if (drag.seg != null) {
     const i = drag.seg, p = toSvg(e), now = pageUV([p.x, p.y]), a0 = drag.a0, adj = segAdjOf();
-    if (!i) { segMoveFirst(e, now); return; }
+    // moving the first helix moves the others the opposite way (segMoveFirst); turning it turns it alone (frame0)
+    if (!i && drag.mode === 'm') { segMoveFirst(e, now); return; }
     if (drag.mode === 'm') adj[i] = {...a0, dx: (a0.dx || 0) + now[0] - drag.here[0], dy: (a0.dy || 0) + now[1] - drag.here[1]};
     else {
       const ang = q => Math.atan2(q[1] - drag.c[1], q[0] - drag.c[0]);
@@ -3794,7 +3800,7 @@ function restyle(k) {
     // read on the straight helix of the arm (helix) the name goes with, as a helix drag does: a name far out at the
     // side could otherwise be read against another helix
     const b = r ? labBox(r, p) : [0, 0, 0, 0], c = pageUV([p[0] + (b[0] + b[2]) / 2, p[1] + (b[1] + b[3]) / 2]), k = arm[key] ? arm[key].k : 0;
-    cen[key] = {k, uv: k ? armLocal(...c, k) : c};
+    cen[key] = {k, uv: armLocal(...c, k)};
   }
   for (const h of ['bendAdj', 'segAdj', 'routeAdj', 'ntAdj']) { const m = (S[h] ||= {}); if (m[k0] != null) m[k] = JSON.parse(JSON.stringify(m[k0])); else delete m[k]; }
   (S.movedK ||= {})[k] = (S.movedK[k0] || []).slice();
