@@ -59,7 +59,7 @@ The analysis is passed from ShikaMol to ShikaPlot inside the browser (both pages
 
 - Ligand diagrams: a choice of 2D layout from a chemistry library (e.g. RDKit.js) for ligands whose projection is crowded.
 - Atom-level detail of base and side-chain recognition (chemical structures of bases and side chains).
-- Single-stranded and multi-strand nucleic acids (hairpins, R-loops, CRISPR complexes, transcription bubbles).
+- Formal charges on ligand atoms (side chains already show theirs).
 
 ## Your data
 

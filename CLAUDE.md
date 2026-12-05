@@ -237,9 +237,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 ## Plans (not started)
 
 - Ligand diagrams, next steps: an optional 2D layout from RDKit.js for crowded ligands (ask the owner first);
-  formal charges; several ligand copies or a ligand with a cofactor in one figure.
+  formal charges on the ligand (`chemLayout` takes a `charge` function; side chains pass `AA_Q`, `drawLig` passes none yet).
+  A ligand with a cofactor or ions in one figure is done (ShikaMol's `#dnaMapWith`, `lig.parts`).
 - Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
-- Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
+- Multi-strand nucleic acids: checked with stem-loops (1EHZ), a D-loop (7JY7), a Cas9 R-loop (5F9R), a transcription bubble
+  (6ALH) and a four-way junction (3CRX). Not tried yet: other CRISPR systems (Cas12a), primer/template, helicase Y-forks.
 - Left for later (the owner does not expect to use them as figures for now): triple helices and G-quadruplexes (a nucleotide
   has one partner in the data, so Hoogsteen third strands and tetrads are lost; 1BWG, 143D, 1KF1), and very large RNAs
   (the 50S subunit 1FFK did not finish in 3 minutes; where the time goes is not known).
