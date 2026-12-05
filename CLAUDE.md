@@ -70,7 +70,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `shikamol_dnamap_layout:<name>`), `G` (derived ladder). `S.opt.kind` is the layout: `dpV`, `dpH` (graph),
   `axis` (down the axis), `ladder`, `ladderV`. In the UI these used to be four entries (縦・文字 `dpV`, 縦・枠 `ladderV`, 横・文字 `dpH`, 横・枠 `ladder`)
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
-  `kindDir`) and the name style `#oNameSty` text | box | fill (in the text section, between the text size and the gap slider) (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
+  `kindDir`) and the name style `#oNameSty` text | box | fill (in the text section after the text size, followed by the name angle `#oRot`, the turned-arm choice `#oNameTurn` and the gap slider) (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
   with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates, each name lined up on its edge nearest the strands (`dOf` in `autoPlace`), and `spreadNames` moves
   names laid out now up to `SPREAD_MAX` apart where there is room; name angles: `nRot()` (flat | diag | up, `S.opt.nameRot` shared by all
   styles, else text keeps `rot` and boxes are flat; flat in the vertical map), `S.opt.nameTurn` page (default) | arm: names on turned
