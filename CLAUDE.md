@@ -240,5 +240,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   formal charges; several ligand copies or a ligand with a cofactor in one figure.
 - Atom-level detail figures of base and side-chain recognition (templates for bases and the 20 side chains).
 - Single-stranded and multi-strand nucleic acids (stems and loops; R-loops, CRISPR, transcription bubbles).
+- Left for later (the owner does not expect to use them as figures for now): triple helices and G-quadruplexes (a nucleotide
+  has one partner in the data, so Hoogsteen third strands and tetrads are lost; 1BWG, 143D, 1KF1), and very large RNAs
+  (the 50S subunit 1FFK did not finish in 3 minutes; where the time goes is not known).
 - Renaming secondary-structure elements (α2 etc.) to match the literature.
 - Licence: not chosen yet; ask the owner.
