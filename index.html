@@ -1064,6 +1064,9 @@ function autoPlace(cs, keep) {
   // (beyond a base flipped out past the phosphates as well)
   const g0 = NAME_GAP + (flipAny() ? vPho() - DP.off + DP.bv + 4 : 0);
   const firstOf = A => { const w = A.i && wArm[A.i] != null ? wArm[A.i] : wMax; return mix(A, V ? g0 + w / 2 : g0 + h0, V ? g0 + h0 : g0 + w / 2); };
+  // a row's names line up on the side nearest the strands (as text names do), not on the row's middle: boxes of
+  // different widths then make a straight edge along the helix
+  const dOf = (it, A, n) => Y.bP + g0 + n * stepOf(A) + Math.min(across(it.size, A), 2 * (firstOf(A) - g0)) / 2;
   const items = [];
   for (let [k, list] of by) {
     if (keep && S.pos[k]) continue;
@@ -1120,7 +1123,7 @@ function autoPlace(cs, keep) {
       const b = P.filter(b => !b.seg && (b.vp < 0 ? 0 : 1) === it.side).sort((x, y) => Math.abs(x.up - it.u) - Math.abs(y.up - it.u))[0];
       let best = null;
       for (const dir of [-1, 1]) for (let k = 0; k < 12; k++) {
-        const A2 = arm(b.up + dir), h2 = along(it.size, A2) / 2 + gap, d = Y.bP + firstOf(A2) + k * stepOf(A2);
+        const A2 = arm(b.up + dir), h2 = along(it.size, A2) / 2 + gap, d = dOf(it, A2, k);
         for (let u = b.up + dir * h2, j = 0; j < 160; j++, u += dir * 4) {
           if (armOf(u) !== A2.i) break;
           const q = XY(u, it.side === 0 ? -d : d), cost = Math.hypot(q[0] - it.at[0], q[1] - it.at[1]) + k * 6;
@@ -1130,10 +1133,10 @@ function autoPlace(cs, keep) {
       }
       if (best) { n = best.k; du = best.u - it.u; lv = best.lv; half = best.half; A = best.A; }
       else { n = 12; du = 0; }
-    } else for (;; n++) { const f = slide(it, A).find(d => { const u = corner(it, A, n, it.u + d), v = Y.bP + firstOf(A) + n * stepOf(A);
+    } else for (;; n++) { const f = slide(it, A).find(d => { const u = corner(it, A, n, it.u + d), v = dOf(it, A, n);
       return armOf(u) === A.i && free(n, u) && (!P.length || (q => clear(q, labSize(R.get(it.k), q), R.get(it.k)))(XY(u, it.side === 0 ? -v : v))); }); if (f !== undefined) { du = corner(it, A, n, it.u + f) - it.u; break; } }
     (lv[n] ||= []).push([it.u + du - half, it.u + du + half]);
-    const d = Y.bP + firstOf(A) + n * stepOf(A);
+    const d = dOf(it, A, n);
     S.pos[it.k] = XY(it.u + du, it.side === 0 ? -d : d); boxes.push([S.pos[it.k], labSize(R.get(it.k), S.pos[it.k]), R.get(it.k)]);
   }
   outsideNames(items.map(it => it.k), by);
@@ -3816,8 +3819,21 @@ function restyle(k) {
   carry = {cen, W: DP.W, pick: pk ? pk.f : null};
   S.posK[k0] = S.pos; o.kind = k; S.pos = S.posK[k] = keep; panel(); redraw();
 }
+/* A change to what boxed names say (secondary-structure tag, chain tag, name format) keeps their layout: each box
+   keeps its centre and only those that now overlap are moved apart, instead of laying every name out again, which
+   spreads wider boxes far out. Text names (packed in columns, which handle wider names well) and other views lay
+   out again as before */
+function keepNames(change, again) {
+  if (!isLad()) { change(); if (again) relayout(); return redraw(); }
+  const pk = (S.segPick || {})[S.opt.kind];
+  change(); carry = {same: true, pick: pk ? pk.f : null}; redraw();
+}
 // called by drawDp / drawLadder once the helices are placed for the new sizes, before names are laid out
 function carryApply() {
+  if (carry.same) {
+    const R = resByKey(), hand = new Set(movedOf()), keys = Object.keys(S.pos).filter(k => R.get(k) && !hand.has(k));
+    carry = null; unclash(keys, Object.keys(S.pos), null); return;
+  }
   const R = resByKey(), keys = [], hand = new Set(movedOf());
   for (const [key, {k, uv: [u, v]}] of Object.entries(carry.cen)) {
     const c = XY0(...bendArm(u * DP.W / carry.W, v, Math.min(k, (G.bendPlan || []).length))), r = R.get(key); let p = c.slice();
@@ -3913,7 +3929,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><span class="l">${L('文字の大きさ', 'Text size')}</span><select id="oFont">${[9, 10, 11, 12, 14, 16].map(f => `<option value="${f}"${f === o.font ? ' selected' : ''}>${f} pt</option>`).join('')}</select></div>
     <div class="r"><label><input type="checkbox" id="oLeg"${o.legend ? ' checked' : ''}> ${L('線の凡例', 'Line legend')}</label><label><input type="checkbox" id="oLegEn"${o.legendEn ? ' checked' : ''}> ${L('英語で', 'in English')}</label><label><input type="checkbox" id="oChLeg"${o.chLegend ? ' checked' : ''}> ${L('Chain の凡例', 'Chain legend')}</label></div>
     <div class="r"><label title="${L('残基を 1 つドラッグすると、同じ Chain で核酸の同じ側にある残基がまとめて動きます（反対側にある同じ Chain の残基は別のまとまり）。Shift を押しながらドラッグしても同じです', 'Dragging a residue moves the residues of its chain on the same side of the nucleic acid with it (the same chain on the other side is a separate group). Dragging with Shift does the same')}"><input type="checkbox" id="oDragChain"${o.dragChain ? ' checked' : ''}> ${L('Chain ごとにまとめて動かす（Shift＋ドラッグでも）', 'Move by chain (or Shift+drag)')}</label></div>
-    <div class="r"><button id="bResetAll" title="${L('手で動かした残基・ラベル・塩基・らせん・線を、どの図の型・見た目の分もすべて消して、自動の配置に戻します（Ctrl+Z で取り消せます）。ほかの設定を変えても手で動かしたものは消えません', 'Clears everything moved by hand (names, labels, nucleotides, helices, lines) in every layout and look, back to the automatic layout (Ctrl+Z undoes). Changing other options keeps what you moved')}">${L('初期状態に戻す', 'Back to the initial layout')}</button></div>
+    <div class="r"><button id="bResetAll" title="${L('手で動かしたものはすべてもとの状態にもどります', 'Everything moved by hand goes back to where it started')}">${L('初期状態に戻す', 'Back to the initial layout')}</button></div>
     <div class="r"><span class="l">${L('画面の倍率', 'Zoom')}</span><input type="range" id="oZoom" min="0.3" max="5" step="0.1" value="${o.zoom}" title="${L('図の上で、マウスのホイールかトラックパッドのピンチでも拡大・縮小できます。トラックパッドの 2 本指、右ボタンのドラッグ、スペース + ドラッグで図が動きます', 'You can also zoom with the mouse wheel or a trackpad pinch on the figure; two fingers on a trackpad, a right-button drag or Space + drag move it')}"></div>
     <div class="small">${L('拡大・縮小：マウスのホイール、トラックパッドのピンチ（Ctrl/⌘ + ホイールでも）。移動：トラックパッドの 2 本指、右ボタン（か中ボタン）のドラッグ、スペースを押しながらドラッグ、Shift + ホイールで横へ（タッチ画面は白い背景を 1 本指で）。右上の「◎ 中央へ」か C キーで図を真ん中に戻せます。', 'Zoom: the mouse wheel or a trackpad pinch (or Ctrl/⌘ + wheel). Move: two fingers on a trackpad, a right (or middle) button drag, Space + drag, Shift + wheel sideways (on a touch screen, one finger on the white background). "◎ Centre" (top right) or the C key brings the figure back to the middle.')}</div>
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、図の右上の「塩基を動かす」をオンにすると、塩基を 1 つずつドラッグでずらしたり（Shift で鎖と垂直な向きだけ）、押すと出る ↻ で回したり（対になる塩基のないものだけ、左右 45° まで）できます（素早く 2 回押すと元に戻ります）。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。らせんの並べ方・折れ・上の鎖・描く二本鎖を切り替えても、手で動かしたものはその見た目ごとに覚えていて、元の見た目に戻すとそのまま戻ります（初めての見た目は自動の配置から）。すべて消すのは「初期状態に戻す」だけです。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, with "Move nucleotides" (top right of the figure) on, each nucleotide can be dragged aside (Shift: across the strand only) or, when unpaired, turned up to 45° either way with the ↻ that appears when it is pressed (two quick clicks put it back). Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; switching the helix layout, bend, top strand or duplex keeps what was moved with each look and brings it back when you switch back (a look not seen before starts from the automatic layout); only "Back to the initial layout" clears it all.')}</div>
@@ -4062,7 +4078,7 @@ $('#side').addEventListener('change', e => {
     case 'oResCol': o.resCol = t.value; panel(); return redraw();
     case 'oResLab': o.resLab = t.checked; relayout(); return redraw();
     case 'oResSym': o.resSym = t.checked; relayout(); return redraw();
-    case 'oSseTag': o.sseTag = t.checked; relayout(); return redraw();
+    case 'oSseTag': return keepNames(() => { o.sseTag = t.checked; }, true);
     case 'oPpEven': o.ppEven = t.checked; return redraw();
     case 'oNtNum': o.ntNum = t.value; relayout(); return redraw();
     case 'oNtFill': o.ntFill = t.value; return redraw();
@@ -4100,8 +4116,8 @@ $('#side').addEventListener('change', e => {
     case 'oLet': o.letters = t.checked; return redraw();
     case 'oLanes': o.lanes = +t.value; relayout(); return redraw();
     case 'oMinIx': o.minIx = Math.max(0, +t.value || 0); relayout(); return redraw();
-    case 'oFmt': o.fmt = t.value; panel(); return redraw();
-    case 'oTag': o.chainTag = t.value; return redraw();
+    case 'oFmt': keepNames(() => { o.fmt = t.value; }); return panel();
+    case 'oTag': return keepNames(() => { o.chainTag = t.value; });
     case 'oSty': o.style = t.value; return redraw();
     case 'oFont': o.font = +t.value; if (isDp()) relayout(); return redraw();
     case 'oLeg': o.legend = t.checked; return redraw();

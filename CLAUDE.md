@@ -71,7 +71,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `axis` (down the axis), `ladder`, `ladderV`. In the UI these used to be four entries (縦・文字 `dpV`, 縦・枠 `ladderV`, 横・文字 `dpH`, 横・枠 `ladder`)
   (`setKind`; `vert()` covers dpV and ladderV, `isLad()` the two boxed-name ones; the panel shows only 縦 / 横 / 軸方向 (`#oKind` V | H | axis,
   `kindDir`) and the name style `#oNameSty` text | box | fill (`nameSty`, `unrolledKind`): text is dpV/dpH, box and fill are ladderV/ladder
-  with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates and `spreadNames` moves
+  with `S.opt.style` (fill = box without outline, `boxed()`; the first row stands `NAME_GAP` from the phosphates, each name lined up on its edge nearest the strands (`dOf` in `autoPlace`), and `spreadNames` moves
   names laid out now up to `SPREAD_MAX` apart where there is room; name angles: `nRot()` (flat | diag | up, `S.opt.nameRot` shared by all
   styles, else text keeps `rot` and boxes are flat; flat in the vertical map), `S.opt.nameTurn` page (default) | arm: names on turned
   arms stay level (text laid out as in the other map where the arm is about a quarter turn: `pageVert`, `outNeg`, `dpExt(r, eV)`) or turn
@@ -79,7 +79,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `labBox`/`labSize` give page bounds); the split choice `#oMulti` (らせんの分け方: 分けない | らせんごと) is a select one | multi (buttons); before that `untangle` tries places within about a
   nucleotide for each new name and keeps the one whose lines pass through fewest names and run along fewest other lines (`segHitsBox`,
   `segAlong`); both are skipped while `layoutScore` runs (`scoring`)); `autoPlace` works in (u, v) through `UV`/`XY`). Positions are kept per layout (`S.posK`); switching the name style between text and boxes (`restyle`) carries the figure over: each name's centre is read on its arm's straight helix (`keepArms`, `armLocal`), scaled by the column width, put back with `bendArm` by `carryApply` (called in `drawDp`/`drawLadder` before names are laid out; then `unclash`), and the hand edits, `movedK` and the `layoutPick` choice (`carry.pick`) replace the other layout's; legends are laid out anew unless moved by hand; labels the user dragged are kept
-  when options change (`S.movedK`, `relayout()`).
+  when options change (`S.movedK`, `relayout()`). Changing what boxed names say (`oSseTag`, `oTag`, `oFmt`) goes through `keepNames`: names keep their centres and `carryApply` (`carry.same`) only runs `unclash`; text names and other views lay out again (sseTag) or redraw as before.
 - `buildLadder` — duplexes (chains joined by ≥ 2 pairs), columns, partners; several strands on one side are ordered by their
   partners' positions. In `drawNA`, a strand end with another strand of its row within two columns (nick, short gap) gets a small
   draggable label beyond the phosphates (`g.nick`, `S.pos['__end:<ch>:<5|3>']`). Bends: `dnaBends()` (cached in `G.bends`: arms
