@@ -2776,7 +2776,7 @@ function fit() {
   if (isFig()) { svg.style.margin = ''; return; }
   const mx = Math.round(w.clientWidth / 2), my = Math.round(w.clientHeight / 2);
   svg.style.margin = `${my}px ${mx}px`;
-  const key = (mapId || '') + '|' + S.opt.kind;
+  const key = (mapId || '') + '|' + S.opt.kind + (isPP() ? '|' + (S.opt.ppDir || 'v') : '');
   if (fit.key !== key) {
     fit.key = key;
     // again on the next frame: the info pane below may still change the height of the view
@@ -3384,6 +3384,10 @@ function ppColumns(cs) {
   return [A, B];
 }
 const ppRowH = () => S.opt.font + 10;
+// the two sides as rows (side A on top) instead of columns: long interfaces fit a wide page better
+const ppH = () => isPP() && S.opt.ppDir === 'h';
+const ppY = () => [0, ppRowH() * 2 + 110 * (S.opt.ppGap || 1)];
+const ppStep = () => Math.max(4, S.opt.font * 0.4);
 // the column centres: the gap grows with the longest names so the lines stay long enough to read
 function ppX() {
   const w = Math.max(40, ...D.res.map(r => labelSize(r)[0]));
@@ -3391,6 +3395,21 @@ function ppX() {
 }
 function autoPlacePP(cols, keep) {
   const h = ppRowH(), X = ppX();
+  if (ppH()) {
+    // each row runs left to right in sequence order, with wider gaps between elements and chains; both rows share a centre
+    const Y = ppY(), gap = ppStep(), sep = (p, b) => !p ? 0 : p.ch !== b.ch ? h * 1.5 : h * 0.6;
+    cols.forEach((blocks, s) => {
+      let w = -gap, prev = null;
+      for (const b of blocks) { w += sep(prev, b); for (const r of b.res) w += labelSize(r)[0] + gap; prev = b; }
+      let x = -w / 2; prev = null;
+      for (const b of blocks) {
+        x += sep(prev, b);
+        for (const r of b.res) { const lw = labelSize(r)[0]; if (!(keep && S.pos[r.key])) S.pos[r.key] = [x + lw / 2, Y[s]]; x += lw + gap; }
+        prev = b;
+      }
+    });
+    return;
+  }
   cols.forEach((blocks, s) => {
     let y = 0, prev = null;
     for (const b of blocks) {
@@ -3447,7 +3466,29 @@ function drawPP() {
   // element bars outside the names: drawn from where the names are now, so they follow names moved by hand.
   // Names are centred and differ in width, so the bars of a column share one line, outside its widest name; only an
   // element whose names were moved away from the column gets a line of its own
-  if (o.ppSse) cols.forEach((blocks, s) => {
+  if (o.ppSse && ppH()) cols.forEach((blocks, s) => {
+    // bars above the top row and below the bottom one, sharing a line outside the row's names (as the columns do)
+    const all = blocks.flatMap(b => b.res), ys = all.map(r => S.pos[r.key][1]).sort((a, b) => a - b), mid = ys[ys.length >> 1];
+    const edge = rs => s === 0 ? Math.min(...rs.map(r => S.pos[r.key][1] - labelSize(r)[1] / 2)) : Math.max(...rs.map(r => S.pos[r.key][1] + labelSize(r)[1] / 2));
+    const inRow = r => Math.abs(S.pos[r.key][1] - mid) < o.font * 1.5, rowEdge = edge(all.filter(inRow));
+    for (const b of blocks) {
+      if (!b.sse) continue;
+      const ps = b.res.map(r => [S.pos[r.key], labelSize(r)]);
+      const x0 = Math.min(...ps.map(([p, z]) => p[0] - z[0] / 2)), x1 = Math.max(...ps.map(([p, z]) => p[0] + z[0] / 2));
+      const ye = (b.res.every(inRow) ? rowEdge : edge(b.res)) + (s === 0 ? -5 : 5);
+      const bw = 7, y0 = s === 0 ? ye - bw : ye, c = SSC[b.sse[0]].c;
+      const g = el('g', {class: 'sse'}, gSse);
+      if (b.sse[0] === 'H') el('rect', {x: x0, y: y0, width: Math.max(x1 - x0, bw), height: bw, rx: bw / 2, fill: c, stroke: '#4b5563', 'stroke-width': 0.8}, g);
+      else {
+        const hd = Math.min(8, (x1 - x0) / 2), ym = y0 + bw / 2;
+        el('path', {d: `M${x0},${y0} H${x1 - hd} V${y0 - 3} L${x1},${ym} L${x1 - hd},${y0 + bw + 3} V${y0 + bw} H${x0} Z`, fill: c, stroke: '#4b5563', 'stroke-width': 0.8, 'stroke-linejoin': 'round'}, g);
+      }
+      const nm = SSE_GREEK[b.sse[0]] + b.sse.slice(1);
+      el('text', {x: (x0 + x1) / 2, y: s === 0 ? y0 - 5 : y0 + bw + o.font, 'font-size': o.font - 1, 'text-anchor': 'middle', fill: '#374151', 'font-style': 'italic'}, g, nm);
+      el('title', {}, g, `${chainName(b.ch)} ${nm}（${L(SSC[b.sse[0]].ja, SSC[b.sse[0]].en)}）`);
+    }
+  });
+  else if (o.ppSse) cols.forEach((blocks, s) => {
     const all = blocks.flatMap(b => b.res), xs = all.map(r => S.pos[r.key][0]).sort((a, b) => a - b), mid = xs[xs.length >> 1];
     const edge = rs => s === 0 ? Math.min(...rs.map(r => S.pos[r.key][0] - labelSize(r)[0] / 2)) : Math.max(...rs.map(r => S.pos[r.key][0] + labelSize(r)[0] / 2));
     const inCol = r => Math.abs(S.pos[r.key][0] - mid) < o.font * 3, colEdge = edge(all.filter(inCol));
@@ -3470,12 +3511,15 @@ function drawPP() {
   });
   // the column headings: the chains of each side (draggable)
   const ys = shownRes.map(k => S.pos[k][1]), top = (ys.length ? Math.min(...ys) : 0) - h * 1.6;
+  const xs = shownRes.map(k => [S.pos[k][0] - labelSize(R.get(k))[0] / 2, S.pos[k][0] + labelSize(R.get(k))[0] / 2]);
+  const left = xs.length ? Math.min(...xs.map(x => x[0])) : 0, right = xs.length ? Math.max(...xs.map(x => x[1])) : 0;
   if (o.chLegend) cols.forEach((blocks, s) => {
     const chs = [...new Set(blocks.map(b => b.ch))], k = '__pp' + s;
     if (!chs.length) return;
-    if (!S.pos[k]) S.pos[k] = [X[s], top];
-    const g = el('g', {id: s ? 'heading-B' : 'heading-A', transform: `translate(${S.pos[k]})`, 'data-drag': k}, root);
     let x = 0; const parts = chs.map(ch => [ch, measure(chainName(ch), o.font + 1, true)]), wAll = parts.reduce((t, p) => t + p[1], 0) + 8 * (parts.length - 1);
+    // rows: the heading stands left of its row
+    if (!S.pos[k]) S.pos[k] = ppH() ? [left - 16 - wAll / 2, ppY()[s] + o.font * 0.36] : [X[s], top];
+    const g = el('g', {id: s ? 'heading-B' : 'heading-A', transform: `translate(${S.pos[k]})`, 'data-drag': k}, root);
     x = -wAll / 2;
     for (const [ch, w] of parts) { el('text', {x: x + w / 2, y: 0, 'font-size': o.font + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: readable(chainColor(ch))}, g, chainName(ch)); x += w + 8; }
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
@@ -3483,14 +3527,14 @@ function drawPP() {
   // where the partner comes from, for a symmetry copy: the operator, and that 2-fold pairs are shown once
   const yb = (ys.length ? Math.max(...ys) : 0) + h * 1.4;
   if (o.ppSym && D.pp.sym) {
-    if (!S.pos.__ppSym) S.pos.__ppSym = [X[0] - 40, yb];
+    if (!S.pos.__ppSym) S.pos.__ppSym = ppH() ? [left, yb + h * 1.2] : [X[0] - 40, yb];
     const g = el('g', {id: 'symmetry-note', transform: `translate(${S.pos.__ppSym})`, 'data-drag': '__ppSym'}, root);
     el('text', {x: 0, y: 0, 'font-size': o.font - 1, fill: '#374151'}, g, D.pp.sym.replace(/（/g, ' (').replace(/）/g, ')'));
     if (D.pp.sym2 && o.ppFold) el('text', {x: 0, y: o.font + 3, 'font-size': o.font - 1, fill: '#6b7280'}, g,
       o.legendEn ? 'Two-fold interface: each residue pair is shown once' : '2 回軸の界面：同じ残基の組は 1 回だけ表示');
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
   }
-  legends(cs, R, shownRes, [X[1] + 90, top + h]);
+  legends(cs, R, shownRes, ppH() ? [right + 40, ppY()[0]] : [X[1] + 90, top + h]);
 }
 
 /* ---------- dragging labels and legends ---------- */
@@ -4084,10 +4128,11 @@ function panel() {
 `;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
     <div class="r"><span class="l">${L('相手側の並び', 'Partner order')}</span><select id="oPpOrder"><option value="cross"${o.ppOrder === 'cross' ? ' selected' : ''}>${L('線の交差が少ない順', 'Fewest crossings')}</option><option value="seq"${o.ppOrder === 'seq' ? ' selected' : ''}>${L('配列の順', 'Sequence order')}</option></select></div>
-    <div class="r"><span class="l">${L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
+    <div class="r"><span class="l">${L('向き', 'Direction')}</span><select id="oPpDir"><option value="v"${o.ppDir !== 'h' ? ' selected' : ''}>${L('縦（左右の列）', 'Vertical (two columns)')}</option><option value="h"${o.ppDir === 'h' ? ' selected' : ''}>${L('横（上下の段）', 'Horizontal (two rows)')}</option></select></div>
+    <div class="r"><span class="l">${o.ppDir === 'h' ? L('段の間隔', 'Row gap') : L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
     ${D.pp.sym2 ? `<div class="r"><label title="${L('2 回軸の界面では、同じ残基の組が向きを変えて 2 回出ます（どちらも実在する接触）。図では 1 回ずつにまとめられます', 'Across a 2-fold axis each residue pair appears twice, turned round (both are real contacts); the figure can show each once')}"><input type="checkbox" id="oPpFold"${o.ppFold ? ' checked' : ''}> ${L('2 回軸の組を 1 回だけ表示', 'Show 2-fold pairs once')}</label></div>` : ''}
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
-    <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order).')}</div>
+    <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。残基が多くて縦に長すぎるときは「横」にすると、上下 2 段に左から並べます（縦と横の配置は別々に覚えます）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order). When the columns get too long, "Horizontal" lays the two sides out as rows, left to right (each direction keeps its own positions).')}</div>
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['V', L('展開図（縦）', 'Unrolled, vertical')], ['H', L('展開図（横）', 'Unrolled, horizontal')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${kindDir() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
@@ -4219,6 +4264,7 @@ const SEG_SHORT = () => ({
   oLigNames: {none: L('なし', 'None'), contact: L('相互作用', 'Interacting'), all: L('すべて', 'All')},
   oResDraw: {label: L('名前', 'Names'), struct: L('構造式', 'Structure')},
   oPpOrder: {cross: L('交差が少ない順', 'Fewest crossings'), seq: L('配列の順', 'Sequence')},
+  oPpDir: {v: L('縦', 'Vertical'), h: L('横', 'Horizontal')},
 });
 function segify(box) {
   const SH = SEG_SHORT();
@@ -4325,6 +4371,8 @@ $('#side').addEventListener('change', e => {
     case 'oLigTag': o.ligTag = t.checked; return redraw();
     case 'oLigResLab': o.ligResLab = t.checked; return redraw();
     case 'oPpOrder': o.ppOrder = t.value; relayout(); return redraw();
+    // each direction keeps its own positions, so names moved by hand in one are found again on switching back
+    case 'oPpDir': { S.posK['pp:' + (o.ppDir || 'v')] = S.pos; o.ppDir = t.value; S.pos = S.posK['pp:' + o.ppDir] || {}; S.posK.pp = S.pos; panel(); return redraw(); }
     case 'oPpSse': o.ppSse = t.checked; return redraw();
     case 'oPpGap': o.ppGap = +t.value; return saveLayout();
     case 'oPpFold': o.ppFold = t.checked; relayout(); return redraw();
@@ -4520,16 +4568,21 @@ function partnerOf(en) {
     const ps = D.lig.parts || [D.lig];
     return Lx('リガンド ', 'ligand ') + ps.map(p => `${p.rn} ${p.ch}${p.rs}${p.ic || ''}`).join(', ') + (D.lig.desc ? ` (${D.lig.desc})` : '');
   }
-  if (isPP()) return D.pp.chB === '*' ? Lx(`Chain ${D.pp.chA} 以外のすべて`, `all chains but ${D.pp.chA}`) : Lx('Chain ', 'chain ') + D.pp.chB;
+  if (isPP()) return D.pp.chB === '*' ? Lx(`${ppSide(D.pp.chA)} 以外のすべて`, `everything but ${ppSide(D.pp.chA, true)}`) : ppSide(D.pp.chB, en);
   const ns = D.nts.filter((nt, n) => G && G.where && G.where[n]), rn = ns.map(nt => nt.rn || '');
   const dna = rn.some(r => /^D[ACGTUI]$/.test(r)), rna = rn.some(r => /^[ACGUI]$/.test(r));
   const kind = dna && rna ? Lx('DNA/RNA', 'DNA/RNA') : rna ? 'RNA' : dna ? 'DNA' : Lx('核酸', 'nucleic acid');
   const by = new Map(); ns.forEach(nt => { if (!by.has(nt.ch)) by.set(nt.ch, []); by.get(nt.ch).push(nt.rs); });
   return `${kind} ` + [...by].map(([ch, l]) => `${Lx('Chain ', 'chain ')}${ch} (${Math.min(...l)}–${Math.max(...l)})`).join(', ');
 }
+/* one side of a protein–protein figure as text: ShikaMol sends 'A+B' when a side is several chains analysed together */
+const ppChs = v => String(v || '').split('+').map(x => x.trim()).filter(Boolean);
+const ppSide = (v, en) => { const l = ppChs(v); return (en ? (l.length > 1 ? 'chains ' : 'chain ') : 'Chain ') + l.map(chainName).join(' + '); };
+// whether a side holds residues of more than one chain (then each residue and element is named with its chain)
+const ppMulti = side => new Set(D.res.filter(r => (r.side ? 1 : 0) === side).map(r => r.ch)).size > 1;
 // the protein side; for a protein–protein figure, the first of the two sides
 function proteinOf(cs, en) {
-  if (isPP()) return (en ? 'chain ' : 'Chain ') + D.pp.chA;
+  if (isPP()) return ppSide(D.pp.chA, en);
   const R = resByKey(), chs = [...new Set(cs.flatMap(cRes).map(k => R.get(k)).filter(r => r && !ionOf(r)).map(r => r.ch))].sort();
   return chs.length ? (en ? 'chain' : 'Chain') + (chs.length > 1 && en ? 's ' : ' ') + chs.map(chainName).join(', ') : '–';
 }
@@ -4669,12 +4722,12 @@ function resultsText(en, short = infoShort()) {
   const tn = (t, many) => en ? (many ? TYPE_EN[t] : TYPE_EN1[t]) : tjaTxt(t);
   const order = (a, b) => { const ra = R.get(a), rb = R.get(b); return ra && rb ? (ra.ch < rb.ch ? -1 : ra.ch > rb.ch ? 1 : ra.rs - rb.rs) : 0; };
   const protChs = uniq([...R.values()].filter(r => r.kind === 'prot').map(r => r.ch));
-  const rName = key => { const r = R.get(key); if (!r) return key; return resText(r) + (protChs.length > 1 && r.kind === 'prot' && !isPP() ? `(${chainName(r.ch)})` : ''); };
+  const rName = key => { const r = R.get(key); if (!r) return key; return resText(r) + ((isPP() ? ppMulti(r.side ? 1 : 0) : protChs.length > 1 && r.kind === 'prot') ? `(${chainName(r.ch)})` : ''); };
   if (isPP()) {
-    const sides = [D.pp.chA, D.pp.chB === '*' ? Lx('相手側', 'the partner') : D.pp.chB], out = [];
+    const out = [], other = D.pp.chB === '*', sA = ppSide(D.pp.chA, en), sB = other ? '' : ppSide(D.pp.chB, en);
     const a = D.ana;
-    out.push(en ? `The interface between chain ${sides[0]} and ${D.pp.chB === '*' ? 'the rest of the structure' : 'chain ' + sides[1]}${a && a.iface != null ? ` buries ${a.total} Å² (interface area ${a.iface} Å²) and` : ''} involves ${k.side[0]} residues of chain ${sides[0]} and ${k.side[1]} of ${D.pp.chB === '*' ? 'the partner' : 'chain ' + sides[1]}.`
-      : `Chain ${sides[0]} と ${D.pp.chB === '*' ? 'それ以外' : 'Chain ' + sides[1]} の界面${a && a.iface != null ? `（埋没表面積 ${a.total} Å²、界面面積 ${a.iface} Å²）` : ''}には、Chain ${sides[0]} 側の ${k.side[0]} 残基と${D.pp.chB === '*' ? '相手側' : ' Chain ' + sides[1] + ' 側'}の ${k.side[1]} 残基が関わる。`);
+    out.push(en ? `The interface between ${sA} and ${other ? 'the rest of the structure' : sB}${a && a.iface != null ? ` buries ${a.total} Å² (interface area ${a.iface} Å²) and` : ''} involves ${k.side[0]} residues of ${sA} and ${k.side[1]} of ${other ? 'the partner' : sB}.`
+      : `${sA} と ${other ? 'それ以外' : sB} の界面${a && a.iface != null ? `（埋没表面積 ${a.total} Å²、界面面積 ${a.iface} Å²）` : ''}には、${sA} 側の ${k.side[0]} 残基と${other ? '相手側' : ' ' + sB + ' 側'}の ${k.side[1]} 残基が関わる。`);
     // short: how many of each type, without listing the pairs
     if (short) {
       const n = TORDER.filter(t => t !== 'cont').map(t => [t, uniq(cs.filter(c => c.t === t).map(c => c.a + '|' + c.b)).length]).filter(x => x[1]);
@@ -4685,10 +4738,10 @@ function resultsText(en, short = infoShort()) {
       const pairs = uniq(cs.filter(c => c.t === t).map(c => `${rName(c.a)}–${rName(c.b)}`));
       if (pairs.length) out.push(en ? `${cap(TYPE_EN[t])}: ${and(pairs)}.` : `${tjaTxt(t)}：${and(pairs)}。`);
     }
-    const sse = side => uniq([...new Set(k.cs.flatMap(cRes))].map(key => R.get(key)).filter(r => r && (r.side ? 1 : 0) === side && sseName(r)).sort((x, y) => x.rs - y.rs).map(sseName));
+    const sse = side => uniq([...new Set(k.cs.flatMap(cRes))].map(key => R.get(key)).filter(r => r && (r.side ? 1 : 0) === side && sseName(r)).sort((x, y) => x.ch < y.ch ? -1 : x.ch > y.ch ? 1 : x.rs - y.rs).map(r => sseName(r) + (ppMulti(side) ? `(${chainName(r.ch)})` : '')));
     const s0 = sse(0), s1 = sse(1);
-    if (s0.length || s1.length) out.push(en ? `Secondary-structure elements at the interface: ${s0.length ? `${and(s0)} of chain ${sides[0]}` : ''}${s0.length && s1.length ? '; ' : ''}${s1.length ? `${and(s1)} of ${D.pp.chB === '*' ? 'the partner' : 'chain ' + sides[1]}` : ''}.`
-      : `界面の二次構造要素：${s0.length ? `Chain ${sides[0]} の ${and(s0)}` : ''}${s0.length && s1.length ? '、' : ''}${s1.length ? `${D.pp.chB === '*' ? '相手側' : 'Chain ' + sides[1]} の ${and(s1)}` : ''}。`);
+    if (s0.length || s1.length) out.push(en ? `Secondary-structure elements at the interface: ${s0.length ? `${and(s0)} of ${sA}` : ''}${s0.length && s1.length ? '; ' : ''}${s1.length ? `${and(s1)} of ${other ? 'the partner' : sB}` : ''}.`
+      : `界面の二次構造要素：${s0.length ? `${sA} の ${and(s0)}` : ''}${s0.length && s1.length ? '、' : ''}${s1.length ? `${other ? '相手側' : sB} の ${and(s1)}` : ''}。`);
     return out.join(en ? ' ' : '');
   }
   if (isLig()) {
@@ -4794,7 +4847,7 @@ function infoUpdate() {
       <div class="small">${L('解析', 'Analysed')} ${esc(new Date(D.made).toLocaleString())}</div></div>
     <div><h4>${L('描いている残基', 'Residues drawn')}</h4>
       <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}・${(+D.cut).toFixed(1)} Å 以内の接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}, contacts within ${(+D.cut).toFixed(1)} Å only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
-      ${isPP() ? `<div class="small">Chain ${esc(D.pp.chA)} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : 'Chain ' + D.pp.chB + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
+      ${isPP() ? `<div class="small">${esc(ppSide(D.pp.chA))} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : ppSide(D.pp.chB) + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
       ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
       ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の接触（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
@@ -4843,6 +4896,8 @@ function setFigOnly(on) {
   if (on === figOnly || (on && !D)) return;
   figOnly = on; Object.assign(figView, {z: 1, dx: 0, dy: 0});
   document.body.classList.toggle('figonly', on);
+  // the pane's scroll margin must go (or come back) now: the view need not change size, so the ResizeObserver may not call fit
+  fit.key = null; if (root) fit();
   const d = document, touchFirst = (() => { try { return matchMedia('(hover: none)').matches; } catch (e) { return false; } })();
   try {
     if (on && !touchFirst && !d.fullscreenElement && d.documentElement.requestFullscreen) d.documentElement.requestFullscreen().catch(() => {});
@@ -5165,7 +5220,7 @@ function start(data, layout) {
   panel(); draw(); saveLayout(); undoReset();
 }
 function setName() {
-  $('#name').textContent = `${D.name}${isPP() ? ` — ${D.pp.chA} ⇄ ${D.pp.chB === '*' ? L(D.pp.chA + ' 以外', 'all but ' + D.pp.chA) : D.pp.chB}` : ''}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
+  $('#name').textContent = `${D.name}${isPP() ? ` — ${ppChs(D.pp.chA).join(' + ')} ⇄ ${D.pp.chB === '*' ? L(ppChs(D.pp.chA).join(' + ') + ' 以外', 'all but ' + ppChs(D.pp.chA).join(' + ')) : ppChs(D.pp.chB).join(' + ')}` : ''}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
 }
 // close the figure: the hand-over from ShikaMol is cleared too, so a reload starts empty
 // (the layout stays stored for this structure, and comes back if ShikaMol sends it again)
