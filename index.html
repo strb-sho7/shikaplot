@@ -2873,7 +2873,9 @@ function autoPlaceLig(cs, keep) {
   cs.forEach(c => { if (!by.has(c.r)) by.set(c.r, []); by.get(c.r).push(c); });
   const ax = mainAxes(A.map(a => a.x)), turn = ligFrame(), cen = ligCentre();
   // the ligand's name is in the way like a placed label (its text sits on the baseline, so the box is raised)
-  const nm = S.pos.__lig, items = [{k: '__lig', fixed: true, p: [nm[0], nm[1] - S.opt.font * 0.4], sz: [measure(ligName(), S.opt.font + 2, true) + 4, S.opt.font + 6]}];
+  // the ligand's name is in the way like a placed label when it was moved by hand (its text sits on the baseline, so
+  // the box is raised); otherwise it goes under everything once the names are placed (ligTitle)
+  const nm = S.pos.__lig, items = nm && movedOf().includes('__lig') ? [{k: '__lig', fixed: true, p: [nm[0], nm[1] - S.opt.font * 0.4], sz: [measure(ligName(), S.opt.font + 2, true) + 4, S.opt.font + 6]}] : [];
   for (const [k, list] of by) {
     const sz = useStruct(R.get(k)) ? sideChain(k, cs).size : labelSize(R.get(k));
     if (keep && S.pos[k]) { items.push({k, fixed: true, p: S.pos[k], sz}); continue; }
@@ -2891,7 +2893,9 @@ function autoPlaceLig(cs, keep) {
     items.push({k, ideal, p: ideal.slice(), sz});
   }
   // push names apart from each other and off the ligand's atoms, each pulled back a little to its ideal place
-  const pts = A.map((a, i) => ligXY(i)), pad = 6;
+  // a metal ion (an atom with no bond) has several lines meeting at it: names keep further off so they stay readable
+  const deg = A.map(() => 0); D.bonds.forEach(([i, j]) => { deg[i]++; deg[j]++; });
+  const pts = A.map((a, i) => ligXY(i)), pad = 6, clr = A.map((a, i) => !deg[i] && A.length > 1 ? 22 : 12);
   for (let it = 0; it < 400; it++) {
     for (const a of items) if (!a.fixed) { a.p[0] += (a.ideal[0] - a.p[0]) * 0.02; a.p[1] += (a.ideal[1] - a.p[1]) * 0.02; }
     for (let x = 0; x < items.length; x++) for (let y = x + 1; y < items.length; y++) {
@@ -2903,8 +2907,8 @@ function autoPlaceLig(cs, keep) {
       if (ox < oy) { const s = Math.sign(a.p[0] - b.p[0]) || 1; a.p[0] += s * ox * wa; b.p[0] -= s * ox * wb; }
       else { const s = Math.sign(a.p[1] - b.p[1]) || 1; a.p[1] += s * oy * wa; b.p[1] -= s * oy * wb; }
     }
-    for (const a of items) if (!a.fixed) for (const q of pts) {
-      const ox = a.sz[0] / 2 + 12 - Math.abs(a.p[0] - q[0]), oy = a.sz[1] / 2 + 12 - Math.abs(a.p[1] - q[1]);
+    for (const a of items) if (!a.fixed) for (const [qi, q] of pts.entries()) {
+      const m = clr[qi], ox = a.sz[0] / 2 + m - Math.abs(a.p[0] - q[0]), oy = a.sz[1] / 2 + m - Math.abs(a.p[1] - q[1]);
       if (ox <= 0 || oy <= 0) continue;
       if (ox < oy) a.p[0] += (Math.sign(a.p[0] - q[0]) || 1) * ox; else a.p[1] += (Math.sign(a.p[1] - q[1]) || 1) * oy;
     }
@@ -3098,17 +3102,33 @@ function segEnds(a, b, ra, rb, off) {
   const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l;
   return [a[0] + ux * ra - uy * off, a[1] + uy * ra + ux * off, b[0] - ux * rb - uy * off, b[1] - uy * rb + ux * off];
 }
+// the ligand's name under the drawing: below the atoms and the residue names, centred on them
+function ligTitle(cs) {
+  const R = resByKey(), A = D.atoms, ps = A.map((a, i) => ligXY(i));
+  let x0 = Math.min(...ps.map(p => p[0])), x1 = Math.max(...ps.map(p => p[0])), y1 = Math.max(...ps.map(p => p[1]));
+  for (const k of new Set(cs.map(c => c.r))) {
+    const p = S.pos[k], r = R.get(k); if (!p || !r) continue;
+    const sz = useStruct(r) ? sideChain(k, cs).size : labelSize(r);
+    x0 = Math.min(x0, p[0] - sz[0] / 2); x1 = Math.max(x1, p[0] + sz[0] / 2); y1 = Math.max(y1, p[1] + sz[1] / 2);
+  }
+  S.pos.__lig = [(x0 + x1) / 2, y1 + S.opt.font + 14];
+}
 function drawLig() {
   const R = resByKey(), cs = shownContacts(), A = D.atoms, o = S.opt;
   if (A.some((a, i) => !ligXY(i))) ligLayout();
   if (!S.pos.__lig) { const ys = A.map((a, i) => ligXY(i)[1]); S.pos.__lig = [ligCentre()[0], Math.max(...ys) + 26]; }
   autoPlaceLig(cs, true);
+  if (!movedOf().includes('__lig')) ligTitle(cs);
   const gLines = el('g', {id: 'interactions'}, root), gL = el('g', {id: 'ligand'}, root), gB = el('g', {id: 'ligand-bonds'}, gL);
   const gA = el('g', {id: 'ligand-atoms'}, gL), gLab = el('g', {id: 'residues'}, root);
   const pt = ligXY;
   const chem = chemLayout(A.map(a => a.el), pt, D.bonds, [], o.ligC, 12);
   drawBonds(gB, pt, D.bonds, {rings: G.lig.rings, chem, col: () => '#222', name: (i, j) => `${A[i].n}–${A[j].n}`});
-  drawLabels(gA, chem, pt);
+  // single atoms with no bond (metal ions drawn with the ligand) are drawn above the interaction lines on a white
+  // disc, so the lines coordinating them stop at the letter instead of running across it (ligand-ions, added last)
+  const deg = A.map(() => 0); D.bonds.forEach(([i, j]) => { deg[i]++; deg[j]++; });
+  const lone = A.map((a, i) => !deg[i] && A.length > 1 && !!chem.lab[i]);
+  drawLabels(gA, {...chem, lab: chem.lab.map((l, i) => lone[i] ? null : l)}, pt);
   // atoms: element letters on a white disc (it hides the bond ends); carbons are bare corners unless asked for
   const touched = new Set(cs.flatMap(c => c.la));
   A.forEach((a, i) => {
@@ -3121,6 +3141,12 @@ function drawLig() {
     }
     el('title', {}, g, `${a.r || D.lig.rn} ${a.n} (${elName(a.el)}) — ${L('ドラッグで移動', 'drag to move')}`);
   });
+  if (lone.some(Boolean)) {
+    const gI = el('g', {id: 'ligand-ions', 'pointer-events': 'none'});
+    lone.forEach((on, i) => { if (on) el('circle', {cx: pt(i)[0].toFixed(1), cy: pt(i)[1].toFixed(1), r: (chem.lab[i].ew / 2 + 3).toFixed(1), fill: '#fff'}, gI); });
+    drawLabels(gI, {...chem, lab: chem.lab.map((l, i) => lone[i] ? l : null)}, pt);
+    drawLig.ions = gI;
+  } else drawLig.ions = null;
   // the ligand's name under it
   const lg = el('g', {id: 'ligand-name', transform: `translate(${S.pos.__lig})`, 'data-drag': '__lig'}, gL);
   el('text', {x: 0, y: 0, 'font-size': o.font + 2, 'text-anchor': 'middle', 'font-weight': 'bold', fill: '#111827'}, lg, ligName());
@@ -3182,6 +3208,7 @@ function drawLig() {
   }
   const shownRes = [...new Set(cs.map(c => c.r))];
   for (const k of shownRes) { const r = R.get(k); if (useStruct(r)) drawFrag(gLab, k, sideChain(k, cs)); else resLabel(gLab, k); }
+  if (drawLig.ions) root.appendChild(drawLig.ions);
   const bb = gL.getBBox();
   legends(cs.concat(inner), R, shownRes, [bb.x, Math.max(bb.y + bb.height, ...shownRes.map(k => S.pos[k][1])) + 40]);
 }
