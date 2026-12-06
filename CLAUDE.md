@@ -182,11 +182,11 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`h.rt` + `h.rb` of a helix with `h.loop`) on a circle through the closing pair's sugars, as `G.loopT[n]` {u0, x, y, c, s} (move and turn of
   the whole nucleotide about its column on the axis), applied by `ntUV` before the hand shift; `g.loopU`/`g.loopV` (reach of the loop) feed
   the ↻ handle and the boxes in `segRoutes`.
-  Nucleotides moved by hand only in the move mode (`ntEdit`, button `#ntBtn` in `#figTools` beside `#fullBtn`):
+  Nucleotides moved by hand one at a time: two quick presses on a nucleotide (`data-ntpick`, `ntPick(n)`) pick it (`ntSel`, framed; a press on the empty room or Esc ends it; `#ntBtn` in `#figTools`, shown meanwhile, puts it back):
   `S.ntAdj[kind][ch:rs+ic] = [du, dv, turn]` in the frame of the nucleotide's arm (`ntArm`; turn in radians about the sugar,
-  only for unpaired nucleotides, at most `NT_TURN` = 45°, through the ↻ handle `__ntr:<n>` shown for `ntSel`), applied by `NX`/`NXk`
+  only for unpaired nucleotides, at most `NT_TURN` = 90°, through the ↻ handle `__ntr:<n>` shown for `ntSel`), applied by `NX`/`NXk`
   to every part drawn in `drawNA` and to `dpPoint`, `sugarCorner`, `c5Path`, `o2Point`, `pentaUV(…, n)` (so lines follow); each nucleotide
-  `<g>` has `data-drag="__nt:<n>"` (drag: `drag.nt` without `drag.route`; Shift = across only; two quick presses reset; names are not laid out
+  `<g>` has `data-drag="__nt:<n>"` (only the picked one; drag: `drag.nt` without `drag.route`; Shift = across only; names are not laid out
   again).
   Hand edits per look: `switchLook(change)` keeps `HAND` (pos, posK, movedK, bendAdj, segAdj, routeAdj, ntAdj, segPick, and plus1) in
   `S.looks[lookKey()]` (multi, ssBand, segDir, segSide, segOpt, dup, top, bend, bendMode, bendAng, unset ones as their defaults) before
