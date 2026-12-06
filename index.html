@@ -47,6 +47,7 @@ aside .sh { font-weight: 600; }
 .seg button:hover:not(.on) { border-color: #5aa9ff88; }
 table.ty { border-collapse: collapse; width: 100%; margin-top: 4px; }
 table.ty td { padding: 2px 3px; }
+table.ty th { padding: 0 3px 2px; font-size: 11px; font-weight: 400; color: var(--sub); text-align: left; white-space: nowrap; }
 input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; }
 .chh { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-weight: 600; }
 .chh input[type=text] { width: 64px; }
@@ -4146,8 +4147,8 @@ function panel() {
     const s = o.types[t];
     return `<tr><td><label${t === 'cont' ? ` title="${L(`どれにも当たらない ${D.cut} Å 以内の接触。チェックすると、この接触しかない残基も描きます`, `Contacts within ${D.cut} Å that are none of the above. Ticked, residues with only these are drawn too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
       <td><input type="color" data-ty="${t}" data-f="c" value="${s.c}"></td>
-      <td><select data-ty="${t}" data-f="dash">${Object.keys(DASH).map(d => `<option value="${d}"${d === s.dash ? ' selected' : ''}>${L(...DASH_N[d])}</option>`).join('')}</select></td>
-      <td><select data-ty="${t}" data-f="w">${[0.6, 0.9, 1.2, 1.4, 1.6, 2, 2.5].map(w => `<option value="${w}"${w === +s.w ? ' selected' : ''}>${w}</option>`).join('')}</select></td></tr>`;
+      <td><select data-ty="${t}" data-f="dash" title="${L('線の種類', 'Line style')}">${Object.keys(DASH).map(d => `<option value="${d}"${d === s.dash ? ' selected' : ''}>${L(...DASH_N[d])}</option>`).join('')}</select></td>
+      <td><select data-ty="${t}" data-f="w" title="${L('線の太さ', 'Line width')}">${[0.6, 0.9, 1.2, 1.4, 1.6, 2, 2.5].map(w => `<option value="${w}"${w === +s.w ? ' selected' : ''}>${w}</option>`).join('')}</select></td></tr>`;
   }).join('');
   // residues by chain, with how many contacts each has
   const per = new Map();
@@ -4227,7 +4228,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="small">${L('ラベルと凡例はドラッグで動かせます（線はついてきます）。展開図とはしご図では、塩基を素早く 2 回押す（ダブルクリック）と、その塩基だけをドラッグでずらしたり（Shift で鎖と垂直な向きだけ）、↻ で回したり（対になる塩基のないものだけ、左右 90° まで）できます。図の余白を押すと終わり、図の右上の「この塩基を元に戻す」で元に戻ります。Ctrl+Z で 1 つ前に戻せます（Ctrl+Shift+Z でやり直し）。動かした位置はこのブラウザに残り、ShikaMol で解析し直しても、表示の設定を変えても保ちます。らせんの並べ方・折れ・上の鎖・描く二本鎖を切り替えても、手で動かしたものはその見た目ごとに覚えていて、元の見た目に戻すとそのまま戻ります（初めての見た目は自動の配置から）。すべて消すのは「初期状態に戻す」だけです。', 'Drag labels and legends (lines follow). In the unrolled and ladder views, two quick clicks (a double click) on a nucleotide let you drag that one aside (Shift: across the strand only) or, when unpaired, turn it up to 90° either way with the ↻. Pressing the empty room ends it, and "Put this nucleotide back" (top right of the figure) puts it back. Ctrl+Z undoes a step (Ctrl+Shift+Z redoes). Dragged positions are kept in this browser, after a new analysis in ShikaMol and when display options change; switching the helix layout, bend, top strand or duplex keeps what was moved with each look and brings it back when you switch back (a look not seen before starts from the automatic layout); only "Back to the initial layout" clears it all.')}</div>
 `);
   const ixTab = sec(L('相互作用の線', 'Interaction lines'), `
-    <table class="ty">${typeRows}</table>
+    <table class="ty"><tr><th title="${L('チェックした種類の線を描きます。右の数字はその種類の本数', 'Ticked types are drawn. The number is how many lines of that type there are')}">${L('種類（本数）', 'Type (lines)')}</th><th>${L('色', 'Colour')}</th><th>${L('線の種類', 'Line')}</th><th title="${L('線の太さ（図の 1 目盛り = 画面の 1 画素、拡大率 100% のとき）', 'Line width (1 = one screen pixel at 100% zoom)')}">${L('太さ', 'Width')}</th></tr>${typeRows}</table>
     ${D.res.some(r => ionOf(r)) ? `<div class="r"><label title="${L('金属イオンを元素と電荷（Mg²⁺ など）で、金属配位の色で描きます', 'Metal ions are drawn as element and charge (Mg²⁺ …) in the metal colour')}"><input type="checkbox" id="oIons"${o.ions !== false ? ' checked' : ''}> ${L('金属イオンを描く', 'Draw metal ions')}</label>
       ${isDp() || isLad() ? `<label title="${L('イオンを名前の枠ではなく、元素を書いた玉で描きます（水と同じように）', 'Ions are drawn as a ball with the element (like the waters) rather than as a name')}"><input type="checkbox" id="oIonBall"${o.ionBall !== false ? ' checked' : ''}> ${L('玉で描く', 'As balls')}</label>` : ''}
       ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>
