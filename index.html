@@ -4584,7 +4584,7 @@ function critOf(t, en) {
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å`, `cation–ring centroid ≤ ${num(c.catpi)} Å`);
     case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å`, `halogen–acceptor ≤ ${num(c.hal)} Å`);
     case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
-    case 'cont': return Lx(`重原子間 ≤ ${(+D.cut).toFixed(1)} Å（上のどれにも当たらないもの）`, `any heavy atoms ≤ ${(+D.cut).toFixed(1)} Å (none of the above)`);
+    case 'cont': return Lx(`水素以外の原子間 ≤ ${(+D.cut).toFixed(1)} Å（上のどれにも当たらないもの）`, `any non-hydrogen atoms ≤ ${(+D.cut).toFixed(1)} Å (none of the above)`);
   }
   return null;
 }
