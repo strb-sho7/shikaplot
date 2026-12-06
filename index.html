@@ -140,7 +140,7 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div id="srcPick2" hidden>
       <div class="r"><span class="l" data-t="相手|Partner">相手</span><select id="srcTarget"></select></div>
       <div class="r"><span class="l" data-t="距離|Distance">距離</span><input type="number" id="srcCut" min="3" max="6" step="0.1" value="4.0" style="width:4.5em"> Å
-        <span class="small" data-t="「その他の近接」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance for &quot;other close contacts&quot;. It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">「その他の近接」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
+        <span class="small" data-t="「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance for &quot;other contacts&quot;. It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
       <div class="r" id="srcWithRow" hidden><span class="l" data-t="一緒に描く|Draw with">一緒に描く</span><div id="srcWith"></div></div>
       <div class="r"><span class="l"></span><button id="srcRun" class="pri" data-t="図を作る|Draw">図を作る</button>
         <button id="src3d" data-t="3D を ShikaMol で見る|View in 3D (ShikaMol)" data-tt="この構造を ShikaMol の新しいタブで開きます|Opens this structure in ShikaMol in a new tab">3D を ShikaMol で見る</button></div>
@@ -200,7 +200,7 @@ const TYPES = {
   catpi:   {ja: 'カチオン-π', en: 'Cation–π', c: '#e07b00', dash: 'dashdot', w: 1.4},
   halogen: {ja: 'ハロゲン結合', en: 'Halogen bond', c: '#13a89e', dash: 'dot', w: 1.4},
   hyd:     {ja: '疎水性', en: 'Hydrophobic', c: '#8c8c8c', dash: 'dot', w: 1.2},
-  cont:    {ja: 'その他の近接', en: 'Other close contact', c: '#b5b5b5', dash: 'solid', w: 0.9},
+  cont:    {ja: 'その他の接触', en: 'Other contact', c: '#b5b5b5', dash: 'solid', w: 0.9},
 };
 const TORDER = Object.keys(TYPES);
 const DASH = {solid: '', dot: '1.5 3', dash: '6 3.5', dashdot: '7 3 1.5 3', long: '10 4'};
@@ -4219,7 +4219,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
   </details>` : '') + sec(`${L('残基', 'Residues')} <span class="small">${D.res.length}</span>`, `
     <div class="r" title="${L('種類の決まった相互作用（水素結合・塩橋など）がこの本数より少ない残基を図から外します。接触の多い複合体（CRISPR など）で残基を絞るときに。0 ですべて', 'Leaves out residues with fewer typed interactions (H-bonds, salt bridges, …) than this; for crowded complexes such as CRISPR. 0 shows all')}"><span class="l">${L('絞り込み', 'Filter')}</span>${L('相互作用', 'interactions')} <input type="number" id="oMinIx" min="0" max="20" step="1" value="${o.minIx || 0}" style="width:52px"> ${L('本以上の残基だけ', 'or more')}</div>
     <div class="r"><button id="bShowAll">${L('すべて表示に戻す', 'Show all')}</button></div>
-    <div class="small">${L('チェックを外すと図から外し、残りを自動で詰め直します（手で動かした残基はそのまま）。* は「その他の近接」だけの残基。', 'Untick to leave out; the rest close up automatically (residues you moved stay). * marks residues with contacts only.')}</div>
+    <div class="small">${L('チェックを外すと図から外し、残りを自動で詰め直します（手で動かした残基はそのまま）。* は「その他の接触」だけの残基。', 'Untick to leave out; the rest close up automatically (residues you moved stay). * marks residues with contacts only.')}</div>
     ${chHtml}
 `);
   const nucTab = isLig() || isPP() ? '' : sec(L('DNA', 'DNA'), `
@@ -4636,7 +4636,7 @@ function infoCounts() {
     ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
 }
 const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
-  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'other close contacts'};
+  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'other contacts'};
 // a colour in words for the draft legend (the owner checks it against the figure)
 function colourName(hex, en) {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
@@ -4674,7 +4674,7 @@ function draftText(en, short = infoShort()) {
     : isLig() ? Lx(`${part} と ${prot} の相互作用`, `the interactions of ${part} with ${prot}`)
     : Lx(`${prot} と ${part} の相互作用`, `the interactions of ${prot} with the ${part}`);
   const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
-  const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other close contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
+  const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
   // what the marks of the figure mean, for the long legend only
   const marks = [];
   if (!short && !isLig() && !isPP() && !isAx()) {
@@ -4882,12 +4882,12 @@ function infoUpdate() {
       <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}・${(+D.cut).toFixed(1)} Å 以内の接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}, contacts within ${(+D.cut).toFixed(1)} Å only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
       ${isPP() ? `<div class="small">${esc(ppSide(D.pp.chA))} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : ppSide(D.pp.chB) + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
       ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
-      ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の近接（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other close contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
+      ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の接触（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
       <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
     <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <select id="iLen" title="${L('詳しく：線や印の意味・残基ごとの相手まで書きます。簡潔：字数制限のある雑誌向けに要点だけ（Methods は共通）', 'Detailed: explains the marks and lists each residue\'s partners. Concise: the essentials, for journals with word limits (Methods are the same)')}"><option value="long"${infoLen === 'long' ? ' selected' : ''}>${L('詳しく', 'Detailed')}</option><option value="short"${infoLen === 'short' ? ' selected' : ''}>${L('簡潔', 'Concise')}</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
       <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
-      <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の近接」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other close contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
+      <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
   </div>
   <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「2D 相互作用図」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "2D interaction diagram"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
   box.scrollTop = scroll;
