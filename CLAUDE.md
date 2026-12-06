@@ -194,7 +194,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   oMulti / oSsBand / oSegDir / oSegSide / oSegOpt / oDup / oTop / oBend / oBendAng change, and brings back those of the new look; a new
   look starts as before (cleared). `#bResetAll` (初期状態に戻す) clears all of it, every layout and look.
   Undo: `UNDO` (past/future/cur JSON snapshots of `S`), `undoCheck` after each pointerup and change, `undoGo` (Ctrl/⌘+Z, Ctrl+Shift+Z / Ctrl+Y;
-  rebuilds G with `buildLadder`), `undoReset` in `start()`.
+  rebuilds G with `buildLadder`), `undoReset` in `start()`; the buttons `#undoBtn` / `#redoBtn` in `#figTools` (`undoUi`).
   Every strand-end label in `drawNA` is draggable (`endLab`, key `__end:<ch>:<5|3>`; follows the strand until moved).
   `placeMissing(cs)` after the automatic placement (both unrolled views and `layoutScore`) puts any name left without a place beside
   what it touches, so one missing name never stops `draw()` (it did when `autoPlaceDp` left out names whose nucleotides lay beyond every
