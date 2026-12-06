@@ -149,7 +149,8 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div class="small" id="srcMsg"></div>
     <div class="small" data-t="解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。|The analysis (interaction criteria, secondary structure, bond orders) is ShikaMol's own, run hidden inside this page; the first load takes a few seconds.">解析（相互作用の判定・二次構造・結合次数）は ShikaMol と同じものを、画面に出さずに中で動かしています。最初の読み込みには数秒かかります。</div>
   </div><div id="empty"></div><svg id="map" xmlns="http://www.w3.org/2000/svg"></svg></div>
-  <div id="figTools"><button id="ntBtn" hidden data-t="この塩基を元に戻す|Put this nucleotide back" data-tt="選んでいる塩基の位置と向きを、自動で置いた状態に戻します|Puts the picked nucleotide back where it was placed automatically">この塩基を元に戻す</button>
+  <div id="figTools"><button id="undoBtn" disabled data-t="↶ 戻す|↶ Undo" data-tt="1 つ前の状態に戻します（Ctrl／⌘＋Z）|Back one step (Ctrl/⌘+Z)">↶ 戻す</button><button id="redoBtn" disabled data-t="↷|↷" data-tt="戻した操作をやり直します（Ctrl／⌘＋Shift＋Z）|Redo the step taken back (Ctrl/⌘+Shift+Z)">↷</button>
+  <button id="ntBtn" hidden data-t="この塩基を元に戻す|Put this nucleotide back" data-tt="選んでいる塩基の位置と向きを、自動で置いた状態に戻します|Puts the picked nucleotide back where it was placed automatically">この塩基を元に戻す</button>
   <button id="midBtn" data-t="◎ 中央へ|◎ Centre" data-tt="図を表示欄の真ん中に戻します（拡大率はそのまま。C キー）|Brings the figure back to the middle of the view (the zoom stays; C key)">◎ 中央へ</button>
   <button id="fullBtn" data-t="⛶ 全画面|⛶ Full screen" data-tt="図だけを画面いっぱいに表示します（F キー、Esc で戻る）|Shows only the figure, filling the screen (F key; Esc to return)">⛶ 全画面</button></div>
   <div id="ibar" data-tt="ドラッグで欄の高さを変更（ダブルクリックで元の高さ）|Drag to change the height (double-click for the default)"></div>
@@ -4049,12 +4050,14 @@ window.addEventListener('pointercancel', endDrag);
    laid out anew) belongs to that step. The derived ladder is built again on the way back, since options such as the
    helix layout change it */
 const UNDO = {past: [], future: [], cur: null};
-function undoReset() { UNDO.past = []; UNDO.future = []; UNDO.cur = S ? JSON.stringify(S) : null; }
+// the two buttons on the figure say whether there is a step to go back or forward to
+function undoUi() { $('#undoBtn').disabled = !UNDO.past.length; $('#redoBtn').disabled = !UNDO.future.length; }
+function undoReset() { UNDO.past = []; UNDO.future = []; UNDO.cur = S ? JSON.stringify(S) : null; undoUi(); }
 function undoCheck() {
   if (!S || drag) return;
   const now = JSON.stringify(S);
   if (UNDO.cur != null && now !== UNDO.cur) { UNDO.past.push(UNDO.cur); if (UNDO.past.length > 80) UNDO.past.shift(); UNDO.future = []; }
-  UNDO.cur = now;
+  UNDO.cur = now; undoUi();
 }
 window.addEventListener('pointerup', () => setTimeout(undoCheck, 0));
 document.addEventListener('change', () => setTimeout(undoCheck, 0));
@@ -4067,8 +4070,11 @@ function undoGo(back) {
   if (!isLig() && !isPP()) buildLadder();
   if (G) G.frag = {};
   panel(); redraw(); saveLayout(); UNDO.cur = JSON.stringify(S);
+  undoUi();
   msg(back ? L('元に戻しました（Ctrl+Shift+Z でやり直し）', 'Undone (Ctrl+Shift+Z to redo)') : L('やり直しました', 'Redone'));
 }
+$('#undoBtn').onclick = () => undoGo(true);
+$('#redoBtn').onclick = () => undoGo(false);
 addEventListener('keydown', e => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.closest('input[type=text], input[type=number], input:not([type]), textarea, [contenteditable]')) return;
   const k = e.key.toLowerCase();
