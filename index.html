@@ -84,6 +84,7 @@ input[type=color] { width: 28px; height: 22px; padding: 0; border: 1px solid var
 #wrap.hand, #wrap.hand * { cursor: grab !important; }
 #figTools { position: absolute; top: 8px; right: 22px; z-index: 4; display: flex; gap: 6px; }
 #figTools button { background: #262b34e6; }
+#map .hsel { filter: drop-shadow(0 0 2.5px #2563eb) drop-shadow(0 0 1px #2563eb); }
 #figTools button.on { background: #2f6fd6; border-color: #5aa9ff; color: #fff; }
 #right:not(.has) #figTools { display: none; }
 /* full screen: only the figure, as in ShikaMol */
@@ -1335,7 +1336,7 @@ function draw(noFit) {
   svg.innerHTML = '';
   if (!D) return;
   if (!(isDp() || isLad()) || ntSel != null && !G.where[ntSel]) ntSel = null;
-  $('#ntBtn').hidden = ntSel == null; $('#ntBtn').disabled = ntSel != null && !ntAdjOf()[ntKey(ntSel)];
+  backUi();
   root = el('g', {'font-family': FONT}, svg);
   lineIndex = new Map();
   if (G) G.bendPlan = null;     // set again by the unrolled views; the other views are never bent
@@ -1344,8 +1345,39 @@ function draw(noFit) {
   const gI = root.querySelector('#interactions'), gR = root.querySelector('#residues');
   if (S.opt.linesTop && gI && gR) root.insertBefore(gI, gR);
   if (G && G.bendPlan && G.bendPlan.length) bendHandles(root);
+  // the handle whose "put back" button is shown is marked; one that is no longer drawn has no button
+  if (handSel) { const h = [...svg.querySelectorAll('[data-drag]')].find(x => x.dataset.drag === handSel); if (h) h.classList.add('hsel'); else { handSel = null; backUi(); } }
   if (!noFit) fit();
   infoUpdate();
+}
+// the one button at the top right of the figure that puts back what is picked: a nucleotide, or the handle last pressed
+function backWhat() {
+  if (ntSel != null) return ['この塩基を元に戻す', 'Put this nucleotide back'];
+  if (!handSel) return null;
+  const [kind, i, m] = handSel.split(':');
+  return kind === '__bend' ? ['この折れを元に戻す', 'Put this bend back'] : kind === '__leg' ? ['このつなぎの線を元に戻す', 'Put this line back']
+    : kind === '__lnt' ? ['この塩基の間隔を元に戻す', 'Put this nucleotide back on its line'] : +i || m === 'r' ? ['このらせんを元に戻す', 'Put this helix back'] : ['すべてのらせんを元に戻す', 'Put every helix back'];
+}
+function backUi() {
+  const b = $('#ntBtn'), w = backWhat();
+  b.hidden = !w; if (!w) return;
+  b.textContent = L(...w); b.disabled = ntSel != null && !ntAdjOf()[ntKey(ntSel)];
+}
+function backRun() {
+  if (ntSel != null) { delete ntAdjOf()[ntKey(ntSel)]; saveLayout(); draw(true); return undoCheck(); }
+  if (!handSel) return;
+  const [kind, key, si] = handSel.split(':'), i = +si;
+  if (kind === '__bend') bendResetArm(+key);
+  else if (kind === '__seg') {
+    // the first helix is where the others are placed from: its ✥ puts every helix back
+    if (+key || si === 'r') segResetArm(+key); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); }
+  } else {
+    const ra = routeAdjOf(), o = ra[key] || {};
+    if (kind === '__leg') { delete o.o; delete o.q; } else if (o.t) { delete o.t[i]; if (!Object.keys(o.t).length) delete o.t; }
+    if (!Object.keys(o).length) delete ra[key];
+    G.bendPlan = bendPlan(); relayout(); saveLayout(); draw();
+  }
+  undoCheck();
 }
 // whatever the layout could not place (it should not happen) is put beside what it touches, so one missing name never
 // stops the whole drawing
@@ -1531,8 +1563,8 @@ function bendHandles(parent) {
     const g = el('g', {class: 'ui bendh', transform: `translate(${q[0].toFixed(1)},${q[1].toFixed(1)})`, 'data-drag': `__bend:${i}`}, parent);
     el('circle', {r: 9, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.6}, g);
     el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, g, step ? '✥' : '↻');
-    el('title', {}, g, step ? L('ドラッグで折れの先の二本鎖を動かす（ダブルクリックで元に戻す）', 'Drag to move the arm beyond the bend (double-click to reset)')
-      : L('ドラッグで折れの先の二本鎖を回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'Drag to turn the arm beyond the bend (Shift: 15° steps; double-click to reset)'));
+    el('title', {}, g, step ? L('ドラッグで折れの先の二本鎖を動かす（押すと図の右上に「元に戻す」ボタンが出る）', 'Drag to move the arm beyond the bend (pressing it shows a "Put back" button at the top right)')
+      : L('ドラッグで折れの先の二本鎖を回す（Shift で 15° ごと）（押すと図の右上に「元に戻す」ボタンが出る）', 'Drag to turn the arm beyond the bend (Shift: 15° steps) (pressing it shows a "Put back" button at the top right)'));
   });
 }
 // each helix after the first has two handles: ✥ in its middle moves it, ↻ beyond its right end turns it about its middle
@@ -1552,8 +1584,8 @@ function segHandles(parent) {
         'stroke-linecap': 'round', 'stroke-linejoin': 'round', transform: `rotate(${(vert() ? 0 : 90) + armTurn(u, k)})`}, h);
       else el('text', {y: 4, 'text-anchor': 'middle', 'font-size': 11, fill: '#2563eb', 'font-weight': 'bold'}, h, t);
       el('title', {}, h, `${g.name} — ` + (m === 'f' ? L('押すと 2 本の鎖の位置を入れ替える（らせんを軸で裏返す。もう一度押すと戻る）', 'click to swap the two strands (the helix mirrored across its axis; click again to undo)')
-        : m === 'm' ? L('ドラッグで動かす（ダブルクリックで元に戻す）', 'drag to move (double-click to reset)')
-        : L('ドラッグで回す（Shift で 15° ごと、ダブルクリックで元に戻す）', 'drag to turn (Shift: 15° steps; double-click to reset)')));
+        : m === 'm' ? L('ドラッグで動かす（押すと図の右上に「元に戻す」ボタンが出る）', 'drag to move (pressing it shows a "Put back" button at the top right)')
+        : L('ドラッグで回す（Shift で 15° ごと）（押すと図の右上に「元に戻す」ボタンが出る）', 'drag to turn (Shift: 15° steps) (pressing it shows a "Put back" button at the top right)')));
     }
   });
   // the lines joining tidy helices: a small bar on each leg moves it sideways, a diamond on each unpaired nucleotide
@@ -1566,12 +1598,12 @@ function segHandles(parent) {
       const m = XY0(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f), pa = XY0(...a), pb = XY0(...b), hz = Math.abs(pb[1] - pa[1]) < Math.abs(pb[0] - pa[0]);
       const h = el('g', {class: 'ui bendh', transform: `translate(${m[0].toFixed(1)},${m[1].toFixed(1)})`, 'data-drag': `__leg:${r.key}:${i}`, cursor: hz ? 'ns-resize' : 'ew-resize'}, parent);
       el('rect', {x: hz ? -8 : -3.5, y: hz ? -3.5 : -8, width: hz ? 16 : 7, height: hz ? 7 : 16, rx: 2, fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.4}, h);
-      el('title', {}, h, L('ドラッグで線のこの部分を横へ動かす（素早く 2 回押すとこのつなぎの線を元に戻す）', 'Drag to move this part of the line sideways (two quick clicks put the line back)'));
+      el('title', {}, h, L('ドラッグで線のこの部分を横へ動かす（押すと図の右上に「元に戻す」ボタンが出る）', 'Drag to move this part of the line sideways (pressing it shows a "Put back" button at the top right)'));
     });
     r.nts.forEach((q, k) => {
       const m = XY0(...q), h = el('g', {class: 'ui bendh', transform: `translate(${m[0].toFixed(1)},${m[1].toFixed(1)})`, 'data-drag': `__lnt:${r.key}:${k}`, cursor: 'move'}, parent);
       el('rect', {x: -4.5, y: -4.5, width: 9, height: 9, transform: 'rotate(45)', fill: '#fff', 'fill-opacity': 0.85, stroke: '#2563eb', 'stroke-width': 1.4}, h);
-      el('title', {}, h, L('ドラッグで塩基を線に沿って動かす（素早く 2 回押すと元の間隔に戻す）', 'Drag to slide the nucleotide along the line (two quick clicks put it back)'));
+      el('title', {}, h, L('ドラッグで塩基を線に沿って動かす（押すと図の右上に「元に戻す」ボタンが出る）', 'Drag to slide the nucleotide along the line (pressing it shows a "Put back" button at the top right)'));
     });
   }
 }
@@ -1587,6 +1619,7 @@ const ntAdjOf = () => ((S.ntAdj ||= {})[S.opt.kind] ||= {});
 const ntKey = n => { const t = D.nts[n]; return `${t.ch}:${t.rs}${t.ic || ''}`; };
 function ntOff(n) { const a = S.ntAdj && S.ntAdj[S.opt.kind]; const o = a && a[ntKey(n)]; return o && (o[0] || o[1] || o[2]) ? o : null; }
 // the move mode for single nucleotides (off by default so they are not moved by mistake), and the one last pressed
+let handSel = null;                // the handle (bend, helix, joining line) last pressed: the button at the top right puts that back
 let ntSel = null, selG = null;     // the nucleotide picked for moving by two quick presses (none: nucleotides stay put), and its group as drawn
 // the most an unpaired nucleotide may be turned by hand, in degrees
 const NT_TURN = 90;
@@ -3804,15 +3837,8 @@ $('#map').addEventListener('pointerdown', e => {
   const g = e.target.closest('[data-drag]'); if (!g) return;
   const k = g.dataset.drag, p = toSvg(e);
   if (k.startsWith('__leg:') || k.startsWith('__lnt:')) {
-    const [kind, key, si] = k.split(':'), i = +si, now = performance.now(), ra = routeAdjOf();
-    // two presses put the line (or the nucleotide's place on it) back
-    if (bendReset.i === k && now - bendReset.t < 400) {
-      bendReset.t = 0; const o = ra[key] || {};
-      if (kind === '__leg') { delete o.o; delete o.q; } else if (o.t) { delete o.t[i]; if (!Object.keys(o.t).length) delete o.t; }
-      if (!Object.keys(o).length) delete ra[key];
-      G.bendPlan = bendPlan(); relayout(); saveLayout(); draw(); e.preventDefault(); return;
-    }
-    bendReset.i = k; bendReset.t = now;
+    const [kind, key, si] = k.split(':'), i = +si;
+    handPick(k);
     const r = (G.routeInfo || []).find(x => x.key === key); if (!r) return;
     const keep = keepArms();
     drag = {route: key, leg: kind === '__leg' ? i : null, nt: kind === '__lnt' ? i : null, k, g, here: pageUV([p.x, p.y]), rep: r.rep ? {o: r.rep.o, q: r.rep.q.slice()} : null, keep, keys: [], start: [0, 0]};
@@ -3832,11 +3858,9 @@ $('#map').addEventListener('pointerdown', e => {
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__seg:')) {
-    const [, si, m] = k.split(':'), i = +si, now = performance.now();
+    const [, si, m] = k.split(':'), i = +si;
     if (m === 'f') { segMirror(i); e.preventDefault(); return; }
-    // the first helix is where the others are placed from: two quick presses on it put every helix back
-    if (bendReset.i === k && now - bendReset.t < 400) { bendReset.t = 0; if (i || m === 'r') segResetArm(i); else { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); redraw(); } e.preventDefault(); return; }
-    bendReset.i = k; bendReset.t = now;
+    handPick(k);
     const keep = keepArms();
     const g0 = G.segs[i], c = bendArm((g0.c0 + g0.c1) / 2 * DP.W, 0, i);
     drag = {seg: i, mode: m, k, g, here: pageUV([p.x, p.y]), c, a0: {...(segAdjOf()[i] || {})}, keep, keys: [], start: [0, 0]};
@@ -3844,10 +3868,7 @@ $('#map').addEventListener('pointerdown', e => {
     g.setPointerCapture(e.pointerId); e.preventDefault(); return;
   }
   if (k.startsWith('__bend:')) {
-    // two presses in quick succession put the arm back (a dblclick event would miss: the drawing is made anew in between)
-    const now = performance.now(), i0 = +k.slice(7);
-    if (bendReset.i === i0 && now - bendReset.t < 400) { bendReset.t = 0; bendResetArm(i0); e.preventDefault(); return; }
-    bendReset.i = i0; bendReset.t = now;
+    handPick(k);
     // every name, line end and strand-end label moves with its arm: keep each in (u, v) and its arm, and redraw
     const i = +k.slice(7), b = G.bendPlan[i], here = armLocal(...pageUV([p.x, p.y]), i);
     const keep = keepArms();
@@ -4158,7 +4179,7 @@ function panel() {
     ${segTidy() ? `<div class="r" title="${L(`らせんの間の 1 本鎖が ${SS_BAND} 塩基以上のとき、つなぎの線の上に 1 塩基ずつ並べる代わりに、片側だけのはしご（帯）にして、らせんと同じように置き、✥・↻ で動かせるようにします。crRNA のように長い 1 本鎖に残基がたくさん触れるとき、線が引き延ばされません`, `A single strand of ${SS_BAND} or more nucleotides between two helices becomes a one-sided ladder (a band) placed like a helix, with ✥ and ↻ handles, instead of nucleotides one by one on the joining line; long strands touched by many residues (a crRNA) then do not stretch the lines`)}"><label><input type="checkbox" id="oSsBand"${o.ssBand !== false ? ' checked' : ''}> ${L(`長い 1 本鎖（${SS_BAND} 塩基以上）を帯にする`, `Long single strands (${SS_BAND}+ nt) as bands`)}</label></div>` : ''}
     <div class="r" title="${L('塩基が 2 つ以上のリンカーに触れる残基名の置き方。外側にまとめる：らせんのない側に、触れる塩基の順に列にして並べます。触れる位置で分ける：塩基や糖に触れる残基はそれが突き出す側へ（らせんが近くて入らない分は外側へ）、リン酸だけの残基は外側へ。線の両側：ほかの残基と同じ置き方', 'Names of residues touching a linker of two or more nucleotides. Outside: in rows on the side with no helix, in the order of what they touch. By contact: residues touching a base or sugar go on the side it stands out to (those that do not fit by a helix go outside), those touching only phosphates outside. Both sides: as the other residues')}"><span class="l">${L('つなぎの名前', 'Linker names')}</span><select id="oLinkOut"><option value="out"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'out' ? ' selected' : ''}>${L('外側にまとめる', 'Outside')}</option><option value="contact"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'contact' ? ' selected' : ''}>${L('触れる位置で内・外に分ける', 'By contact, in or out')}</option><option value="off"${(o.linkOut === false ? 'off' : o.linkOut === true || o.linkOut == null ? 'out' : o.linkOut) === 'off' ? ' selected' : ''}>${L('線の両側（前のまま）', 'Both sides (as before)')}</option></select></div>` : ''}
     <div class="r"><button id="bSegReset">${L('らせんの配置を元に戻す', 'Reset helix places')}</button></div>
-    <div class="small">${L('どのらせんも ✥ で動かせ、2 本目からは ↻ で回せます（1 本目の ✥ を素早く 2 回押すと全部を元に戻します）。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます（素早く 2 回押すと元に戻ります。取っ手は図の書き出しには入りません）。', 'Every helix moves with ✥, and those after the first turn with ↻ (two quick clicks on the first ✥ put them all back). On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it (two quick clicks put it back; handles are not in exported files).')}</div>` : `
+    <div class="small">${L('どのらせんも ✥ で動かせ、2 本目からは ↻ で回せます。らせんをつなぐ線は ▭ で線の一部を横へ動かし、◇ で塩基を線に沿って動かせます。取っ手を押すと図の右上に「元に戻す」ボタンが出ます（1 本目の ✥ ならすべてのらせん。取っ手は図の書き出しには入りません）。', 'Every helix moves with ✥, and those after the first turn with ↻. On the lines joining helices, ▭ moves a part of the line sideways and ◇ slides a nucleotide along it. Pressing a handle shows a "Put back" button at the top right of the figure (for the first ✥, every helix; handles are not in exported files).')}</div>` : `
     ${(isDp() || isLad()) && !isLig() && !isPP() && flipFound().size ? `<div class="r" title="${L(`対のない塩基のうち、塩基の中心がまわりの塩基対の軸から ${FLIP_MIN} Å 以上離れているもの（酵素のポケットに入った損傷塩基など）を、鎖の外側に反転させて描きます`, `Unpaired bases whose centre lies ${FLIP_MIN} Å or more from the axis of the pairs around them (a damaged base in an enzyme's pocket, for example) are drawn turned out beyond their strand`)}"><label><input type="checkbox" id="oFlip"${o.flipOut !== false ? ' checked' : ''}> ${L(`反転した塩基を外に描く（${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join('、')}）`, `Flipped-out bases drawn outside (${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join(', ')})`)}</label></div>` : ''}
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
 `;
@@ -4952,22 +4973,28 @@ $('#fullBtn').onclick = () => setFigOnly(!figOnly);
 // the figure back in the middle of the view, at the zoom it has (full screen: the view's own shift is undone)
 function centreFig() { if (!D) return; if (isFig()) { figView.dx = figView.dy = 0; fit(); } else { fit.key = null; fit(); } }
 $('#midBtn').onclick = centreFig;
+// a handle pressed: the button puts that one back (the drawing is not made anew here: the press may start a drag)
+function handPick(k) {
+  ntSel = null; handSel = k; backUi();
+  $('#map').querySelectorAll('.hsel').forEach(x => x.classList.remove('hsel'));
+  const h = [...$('#map').querySelectorAll('[data-drag]')].find(x => x.dataset.drag === k); if (h) h.classList.add('hsel');
+}
 function ntPick(n) {
-  ntSel = n; hov = null; if (D) draw(true);
+  ntSel = n; handSel = null; hov = null; if (D) draw(true);
   if (n != null) { const t = D.nts[n]; msg(L(`${t.ch}:${t.rn}${t.rs}${t.ic} を動かせます（ドラッグでずらす${G.partner[n] < 0 ? '、↻ で回す' : ''}）。図の余白を押すと終わります`, `${t.ch}:${t.rn}${t.rs}${t.ic} can be moved (drag to shift${G.partner[n] < 0 ? ', ↻ to turn' : ''}); press the empty room to finish`)); }
 }
-$('#ntBtn').onclick = () => { if (ntSel == null) return; delete ntAdjOf()[ntKey(ntSel)]; saveLayout(); draw(true); undoCheck(); };
-// a press on the empty room ends the moving (not one on a line or another part of the figure: a near miss beside the
+$('#ntBtn').onclick = backRun;
+// a press on the empty room ends the moving and takes the button away (not one on a line or another part of the figure: a near miss beside the
 // nucleotide would end it by mistake)
 $('#wrap').addEventListener('pointerdown', e => {
-  if (ntSel != null && e.button === 0 && (e.target === $('#wrap') || e.target === $('#map'))) ntPick(null);
+  if ((ntSel != null || handSel) && e.button === 0 && (e.target === $('#wrap') || e.target === $('#map'))) ntPick(null);
 });
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && figOnly) setFigOnly(false); });
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, textarea, select, [contenteditable]')) return;
   if (e.key === 'f' || e.key === 'F') { if (D) { e.preventDefault(); setFigOnly(!figOnly); } }
   else if (e.key === 'c' || e.key === 'C') { if (D) { e.preventDefault(); centreFig(); } }
-  else if (e.key === 'Escape' && ntSel != null) ntPick(null);
+  else if (e.key === 'Escape' && (ntSel != null || handSel)) ntPick(null);
   else if (e.key === 'Escape' && figOnly && !document.fullscreenElement) setFigOnly(false);
 });
 

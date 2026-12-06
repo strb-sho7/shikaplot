@@ -91,8 +91,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   lays out the other unrolled layouts again (`relayoutUnrolled`); `draftText` says how the bend is drawn.
   Handles (`bendHandles`, class `ui`, key `__bend:<i>`; left out of exports with `.hl`): dragging turns the arm (`phi`)
   or, side by side, moves it (`tu`/`tv`), kept per layout in `S.bendAdj[kind][i]` (`bendAdjOf`, read by `bendPlan`);
-  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`); at the end of a bend, helix or line drag names stay where that put them and only overlapping ones move apart (`endDrag` sets `carry = {same: true}`, `carryApply` → `unclash`; laying them all out again sent names of helices that did not move far out); two quick
-  presses reset (`bendReset`, `bendResetArm`). Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
+  during the drag everything keeps its (u, v) and arm (`armLocal`, `bendArm`); at the end of a bend, helix or line drag names stay where that put them and only overlapping ones move apart (`endDrag` sets `carry = {same: true}`, `carryApply` → `unclash`; laying them all out again sent names of helices that did not move far out); pressing a handle
+  (`handPick`, `handSel`, marked `.hsel`) shows the put-back button `#ntBtn` (`backWhat`, `backUi`, `backRun` → `bendResetArm`; no reset by two presses).
+  `bendReset` now only times the two presses that pick a nucleotide. Changing the bend option clears `S.bendAdj`. `XY` = `XY0` ∘ `bendUV` (arms beyond a bend turned
   about its pivot), `UV` = `unbendUV`; shapes of one nucleotide (sugar, base box, C5′/C3′ corners) go through `XYk(u, v, armAt(u))`
   so a bend at their column does not tear them between two arms; `turnAt` gives the page rotation for upright-drawn rects. `autoPlace` then works per
   arm (`arm`, `mix`: spacing of upright names on a turned arm), keeps names on their side of the corner's halving line
@@ -120,7 +121,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   (`__seg:<k>:m|r|f`; the first helix gets ✥ only; `f` is the ⇄ button, `segMirror(k)`: `segAdj[kind][k].m = -1` multiplies the placement's
   own `m` in `segPlace`, kept by `segResetArm`, part of `layoutPick`'s hash; on the first helix `frame0`/`frOut`/`frIn` carry the mirror; drawn as two arrows turned by `armTurn`), `segResetArm`, `#bSegReset`. The first helix is the frame the others are placed in; its own placement `G.segP[0]` (turned by its ↻, `segAdj[kind][0].th`) places that frame on the page through `frame0`/`frOut`/`frIn` in `bendUV`, `bendArm`, `unbendUV` and `armLocal` (identity unless turned), so it turns alone and the joining lines, made from the placements, stay in step;
   dragging it (`segMoveFirst`, placements kept in `G.segP`) moves the others the opposite way and shifts the drawing back on
-  the page while dragging (`drag.vis`, undone for the point `holdAt` keeps); two quick presses on it reset every helix. `segMain` places a residue by the helix it touches most; `autoPlaceDp`
+  the page while dragging (`drag.vis`, undone for the point `holdAt` keeps); its ✥ pressed, the put-back button resets every helix. `segMain` places a residue by the helix it touches most; `autoPlaceDp`
   packs names helix by helix; with tidy, `dpUnclash` then moves overlapping names apart (`unclash` with `nameBox`, the page box of a
   graph-view name as `drawDp` draws it). Clearest layout (`S.opt.segOpt`, default on): `layoutPick` tries each stack's four ways
   (`tidyPlace(st, force)`, ways in `G.tidyCh`, local costs in `G.tidyCost`, only those within `SEG_SLACK`·W of the cheapest),
