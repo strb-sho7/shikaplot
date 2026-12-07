@@ -4145,7 +4145,7 @@ function panel() {
   const counts = {}; D.contacts.concat(D.inner || []).forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
   const typeRows = TORDER.filter(t => counts[t]).map(t => {
     const s = o.types[t];
-    return `<tr><td><label${t === 'cont' ? ` title="${L(`どれにも当たらない ${D.cut} Å 以内の接触。チェックすると、この接触しかない残基も描きます`, `Contacts within ${D.cut} Å that are none of the above. Ticked, residues with only these are drawn too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
+    return `<tr><td><label${t === 'cont' ? ` title="${L(`どれにも当たらない ${D.cut} Å 以内の接触と、ShikaMol が CH–π・S–π とした接触（環の重心まで。ほかの相互作用がある残基にも出ます）。チェックすると、この接触しかない残基も描きます`, `Contacts within ${D.cut} Å that are none of the above, and those ShikaMol marks CH–π or S–π (to the ring centroid; also for residues with other interactions). Ticked, residues with only these are drawn too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
       <td><input type="color" data-ty="${t}" data-f="c" value="${s.c}"></td>
       <td><select data-ty="${t}" data-f="dash" title="${L('線の種類', 'Line style')}">${Object.keys(DASH).map(d => `<option value="${d}"${d === s.dash ? ' selected' : ''}>${L(...DASH_N[d])}</option>`).join('')}</select></td>
       <td><select data-ty="${t}" data-f="w" title="${L('線の太さ', 'Line width')}">${[0.6, 0.9, 1.2, 1.4, 1.6, 2, 2.5].map(w => `<option value="${w}"${w === +s.w ? ' selected' : ''}>${w}</option>`).join('')}</select></td></tr>`;
@@ -4614,12 +4614,12 @@ const SALT_N = {molstar: ['電荷をもつ原子間 < 5.0 Å（Mol*）', 'charge
    bonds, and the finer kinds of hydrophobic and other contacts (CH–π, S–π, alkyl, π–alkyl). The figure does not draw
    these apart: they are in the line's title and in ShikaMol's table, and the results panel says so (`subNote`) */
 const SUB_EN = {'平行': 'parallel', 'T字': 'T-shaped', 'π–アルキル': 'π–alkyl', 'アルキル': 'alkyl', '水素結合あり': 'with H-bond'};
-const subL = s => !s ? '' : !EN ? s : s.split('・').map(x => SUB_EN[x] || x.replace(/^水素結合 (\d+)本$/, '$1 H-bonds')).join(', ');
+const subL = s => !s ? '' : !EN ? s : s.split(/[・\/]/).map(x => SUB_EN[x] || x.replace(/^水素結合 (\d+)本$/, '$1 H-bonds')).join(', ');
 const subNote = () => D.contacts.some(c => (c.t === 'hyd' || c.t === 'cont') && c.sub);
 function critOf(t, en) {
   const c = D.crit || {}, Lx = (ja, e) => en ? e : ja, num = v => v != null && isFinite(+v) ? (+v).toFixed(1) : null;
   switch (t) {
-    case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}${c.acc ? '、受容体側の角度 ≥ 90°' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}${c.acc ? ', angle at the acceptor ≥ 90°' : ''}`);
+    case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}${c.acc ? '、受容体側の角度 ≥ 90°（HBPLUS；McDonald & Thornton, 1994）' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}${c.acc ? ', angle at the acceptor ≥ 90° (as in HBPLUS; McDonald & Thornton, 1994)' : ''}`);
     case 'water': return num(c.hb) && Lx(`水の O と両側の極性原子 2.5–${num(c.hb)} Å`, `water O to the polar atoms on both sides 2.5–${num(c.hb)} Å`);
     case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0];
     case 'metal': return num(c.metal) && Lx(`金属–N/O/S ≤ ${num(c.metal)} Å`, `metal–N/O/S ≤ ${num(c.metal)} Å`);
@@ -4781,6 +4781,7 @@ function draftText(en, short = infoShort()) {
       + (bends.length ? `二本鎖の折れの角度は、両側の二本鎖（それぞれ ${BEND_MIN_BP} bp 以上）のらせん軸のなす角として ShikaPlot で求めた。軸は各塩基対の C1′–C1′ ベクトルに最も垂直な向き（最小二乗）とした。` : '')
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
+    .concat((D.crit || {}).acc && types.includes('hb') ? ['McDonald IK, Thornton JM (1994) Satisfying hydrogen bonding potential in proteins. J Mol Biol 238:777–793. PMID:8182748'] : [])
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
   // the secondary-structure names (α2, β3) in the figure follow ShikaMol's numbering, which a reader needs to know
   const sseShown = (o.sseTag || (isPP() && o.ppSse) || (isAx() && o.axLevel !== 'res')) && D.res.some(r => ppSse(r));
