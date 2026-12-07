@@ -1495,7 +1495,7 @@ function contactLine(parent, rk, n, part, t, list, ends) {
   const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: o.c, 'stroke-width': o.w, 'stroke-dasharray': DASH[o.dash], 'stroke-linecap': 'round'}, parent);
   list.sort((a, b) => a.d - b.d);
   el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${nt.ch}:${nt.rn}${nt.rs}${nt.ic} ${L(...PART_N[part])}\n` +
-    list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + c.sub + ')' : ''}  ${c.ra}–${c.na}${c.g ? ' ' + L(...GROOVE_N[c.g]) : ''}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
+    list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.ra}–${c.na}${c.g ? ' ' + L(...GROOVE_N[c.g]) : ''}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
   const dot = t === 'water' && S.opt.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
   if (!lineIndex.has(rk)) lineIndex.set(rk, []);
   lineIndex.get(rk).push(np => {
@@ -3313,7 +3313,7 @@ function drawLig() {
     const g1 = c.la.length > 1 || !chem.lab[c.la[0]] ? 3 : chem.gap(c.la[0], dx / l, dy / l) + 2, g2 = c.lb.length > 1 || !chem.lab[c.lb[0]] ? 3 : chem.gap(c.lb[0], -dx / l, -dy / l) + 2;
     const e = segEnds(P1, P2, g1, g2, 0), parent = typeGroup(gLines, c.t);
     const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
-    el('title', {}, ln, `${L(TYPES[c.t].ja, TYPES[c.t].en)}${c.sub ? ' (' + c.sub + ')' : ''}  ${c.na}–${c.nb}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`);
+    el('title', {}, ln, `${L(TYPES[c.t].ja, TYPES[c.t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.na}–${c.nb}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`);
     if (c.t === 'water' && o.wdot) el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent);
     for (const [la, T] of [[c.la, P1], [c.lb, P2]]) if (la.length > 1 && !gL.querySelector(`[data-ring="${la.join(',')}"]`)) el('circle', {cx: T[0].toFixed(1), cy: T[1].toFixed(1), r: 2.4, fill: ty.c, 'data-ring': la.join(',')}, gL);
   }
@@ -3340,7 +3340,7 @@ function drawLig() {
       const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
       list.sort((a, b) => a.d - b.d);
       el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${D.lig.rn} ${list[0].na}\n` +
-        list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + c.sub + ')' : ''}  ${c.ra}–${c.na}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
+        list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.ra}–${c.na}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
       const dot = t === 'water' && o.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
       // a ring or charged group touched as a whole gets a light mark at its centre
       if (la.length > 1 && !gL.querySelector(`[data-ring="${las}"]`)) el('circle', {cx: T[0].toFixed(1), cy: T[1].toFixed(1), r: 2.4, fill: ty.c, 'data-ring': las}, gL);
@@ -3509,7 +3509,7 @@ function drawPP() {
       const e = ends(), parent = typeGroup(gLines, t);
       const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
       el('title', {}, ln, `${ra.ch}:${ra.rn}${ra.rs}${ra.ic} – ${rb.ch}:${rb.rn}${rb.rs}${rb.ic}\n` +
-        list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + c.sub + ')' : ''}  ${c.aa}–${c.ba}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
+        list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.aa}–${c.ba}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
       const dot = t === 'water' && o.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
       const upd = () => {
         const q = ends(); ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]);
@@ -4610,10 +4610,16 @@ const SALT_N = {molstar: ['電荷をもつ原子間 < 5.0 Å（Mol*）', 'charge
   kn: ['電荷中心 ≤ 4.0 Å かつ N–O ≤ 4.0 Å（Kumar & Nussinov 2002）', 'charge centres ≤ 4.0 Å and N–O ≤ 4.0 Å (Kumar & Nussinov, 2002)'],
   plip: ['電荷中心 ≤ 5.5 Å（PLIP）', 'charge centres ≤ 5.5 Å (as in PLIP)']};
 // one criterion per interaction type; files from older ShikaMol versions carry only hb and salt, so the rest is blank
+/* ShikaMol's note on a contact (`sub`, written in Japanese there): parallel / T-shaped stacking, a salt bridge's hydrogen
+   bonds, and the finer kinds of hydrophobic and other contacts (CH–π, S–π, alkyl, π–alkyl). The figure does not draw
+   these apart: they are in the line's title and in ShikaMol's table, and the results panel says so (`subNote`) */
+const SUB_EN = {'平行': 'parallel', 'T字': 'T-shaped', 'π–アルキル': 'π–alkyl', 'アルキル': 'alkyl', '水素結合あり': 'with H-bond'};
+const subL = s => !s ? '' : !EN ? s : s.split('・').map(x => SUB_EN[x] || x.replace(/^水素結合 (\d+)本$/, '$1 H-bonds')).join(', ');
+const subNote = () => D.contacts.some(c => (c.t === 'hyd' || c.t === 'cont') && c.sub);
 function critOf(t, en) {
   const c = D.crit || {}, Lx = (ja, e) => en ? e : ja, num = v => v != null && isFinite(+v) ? (+v).toFixed(1) : null;
   switch (t) {
-    case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}`);
+    case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}${c.acc ? '、受容体側の角度 ≥ 90°' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}${c.acc ? ', angle at the acceptor ≥ 90°' : ''}`);
     case 'water': return num(c.hb) && Lx(`水の O と両側の極性原子 2.5–${num(c.hb)} Å`, `water O to the polar atoms on both sides 2.5–${num(c.hb)} Å`);
     case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0];
     case 'metal': return num(c.metal) && Lx(`金属–N/O/S ≤ ${num(c.metal)} Å`, `metal–N/O/S ≤ ${num(c.metal)} Å`);
@@ -4921,7 +4927,8 @@ function infoUpdate() {
       ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
       ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の接触（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
-      <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div></div>
+      <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div>
+      ${subNote() ? `<div class="small">${L('疎水性・その他の接触の細かい種類（CH–π・S–π・アルキル・π–アルキル）は、図では描き分けていません。線にマウスを重ねると出ます。一覧は ShikaMol の相互作用の表で確認してください。', 'The finer kinds of hydrophobic and other contacts (CH–π, S–π, alkyl, π–alkyl) are not drawn apart in the figure. Hover a line to see them; for the list, see the interaction table in ShikaMol.')}</div>` : ''}</div>
     <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <select id="iLen" title="${L('詳しく：線や印の意味・残基ごとの相手まで書きます。簡潔：字数制限のある雑誌向けに要点だけ（Methods は共通）', 'Detailed: explains the marks and lists each residue\'s partners. Concise: the essentials, for journals with word limits (Methods are the same)')}"><option value="long"${infoLen === 'long' ? ' selected' : ''}>${L('詳しく', 'Detailed')}</option><option value="short"${infoLen === 'short' ? ' selected' : ''}>${L('簡潔', 'Concise')}</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
       <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
       <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
