@@ -64,6 +64,9 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 
 ## Map of index.html
 
+- Names of the three parts of the screen in user-facing text and both READMEs (the owner chose them, the same as in
+  ShikaMol): 操作パネル / control panel (left, `#side`), 図表示画面 / figure window (top right, `#wrap`; ShikaMol's is
+  分子表示画面 / molecule window), 結果パネル / results panel (bottom right, `#info`, headed この図について).
 Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.html`.
 
 - State: `D` (data), `S` (layout and options, saved per structure name in localStorage
