@@ -4624,7 +4624,7 @@ function critOf(t, en, full) {
     case 'water': return num(c.hb) && Lx(`水の O と両側の極性原子 2.5–${num(c.hb)} Å${full ? '、極性原子–水–極性原子の角度 71–140°' : ''}`, `water O to the polar atoms on both sides 2.5–${num(c.hb)} Å${full ? ', polar atom–water–polar atom angle 71–140°' : ''}`);
     case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0];
     case 'metal': return num(c.metal) && Lx(`金属–N/O/S ≤ ${num(c.metal)} Å`, `metal–N/O/S ≤ ${num(c.metal)} Å`);
-    case 'pi': return num(c.pi) && Lx(`環の重心間 ≤ ${num(c.pi)} Å${full ? '、ずれ < 2.0 Å、環の面の角度 < 30°（平行）または > 60°（T字）' : ''}`, `ring centroids ≤ ${num(c.pi)} Å${full ? ', offset < 2.0 Å, angle between the ring planes < 30° (parallel) or > 60° (T-shaped)' : ''}`);
+    case 'pi': return num(c.pi) && Lx(`環の重心間 ≤ ${num(c.pi)} Å${full ? '、ずれ < 2.0 Å、環の面の角度 < 30°（平行）または 60–90°（T字）' : ''}`, `ring centroids ≤ ${num(c.pi)} Å${full ? ', offset < 2.0 Å, angle between the ring planes < 30° (parallel) or 60–90° (T-shaped)' : ''}`);
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å${full ? '、ずれ < 2.0 Å' : ''}`, `cation–ring centroid ≤ ${num(c.catpi)} Å${full ? ', offset < 2.0 Å' : ''}`);
     case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å${full ? '、C–X···A 165 ± 30°、X···A–Y 120 ± 30°' : ''}`, `halogen–acceptor ≤ ${num(c.hal)} Å${full ? ', C–X···A 165 ± 30° and X···A–Y 120 ± 30°' : ''}`);
     case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
