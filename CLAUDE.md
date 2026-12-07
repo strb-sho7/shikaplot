@@ -204,7 +204,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   helix's columns; such names now go with the nearest helix, `it.grp`).
   Hiding residues calls `relayout()`; the header's "自動調整" keeps residues moved by hand, `#bResetAll` does not.
 - Info pane under the drawing (`#info`, `infoUpdate()` called at the end of `draw()`): `infoCounts` (residues drawn / left out, lines per
-  type, in the same terms as the views), `critOf` (criteria from `D.crit`; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
+  type, in the same terms as the views), `critOf(t, en, full)` (criteria from `D.crit`; `full` adds the angle and offset conditions, used by the detailed Methods draft; ShikaMol sends hb, salt, merge, sExtra, hyd, pi, catpi, metal,
   hal, and acc: the acceptor-side angle of hydrogen bonds), `subL` / `subNote` (ShikaMol's bracketed note `sub` of a contact, e.g. CH–π: shown in line titles only, and the pane says the figure does not draw them apart), `draftText(en)` (draft legend, Methods, references), `resultsText(en)` (draft Results paragraph; both take `short`, from `infoLen` / `#iLen` / `shikaplot_infoLen`; `#iDoc` switches, `shikaplot_infoDoc`), `infoText` ("Copy all"). Height `shikaplot_infoH` (bar `#ibar`), folded
   `shikaplot_infoShut`, draft language `shikaplot_infoLang`. Full screen: `setFigOnly` (body class `figonly`, `#fullBtn`, F / Esc).
 - Secondary structure: `sseName`, `tags(t, r, f)` / `tagW` add the chain tag and, with `S.opt.sseTag`, the element after
