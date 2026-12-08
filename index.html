@@ -1446,9 +1446,9 @@ function drawLadder() {
   } else {
     const xs = G.cols.length ? [colX(0), colX(G.cols.length - 1)] : [0, 0];
     // a bent drawing may reach below the residue rows, so the legends go under everything drawn
-    let y = v1 + 24; if (G.bendPlan && G.bendPlan.length) { const bb = root.getBBox(); y = bb.y + bb.height + 24; }
-    legends(csL, R, shownRes, [xs[0], y]);
-    if (S.opt.legend) dpLegend(csL, R, shownRes, [xs[0] + 520, y]);
+    let y = v1 + 24, x = xs[0]; if ((G.bendPlan && G.bendPlan.length) || viewFlip()) { const bb = root.getBBox(); y = bb.y + bb.height + 24; x = bb.x; }
+    legends(csL, R, shownRes, [x, y]);
+    if (S.opt.legend) dpLegend(csL, R, shownRes, [x + 520, y]);
   }
 }
 function legends(cs, R, shownRes, at) {
@@ -1530,7 +1530,18 @@ const isLad = () => S.opt.kind === 'ladder' || S.opt.kind === 'ladderV';
 /* the unrolled views are drawn in (u, v): u along the helix, v across it. With "follow the structure's bends" on, the
    arms beyond each bend are turned about a pivot on the inner edge of the duplex (G.bendPlan, from bendPlan()), so
    everything placed through XY bends with them and the inner edge does not overlap; UV undoes it for placement */
-const XY0 = (u, v) => vert() ? [v, u] : [u, v];
+/* The view turned round (S.opt.view.V | .H = {b, a}; unrolled views only): b = seen from the back (u → −u, the strands
+   read the other way), a = turned over about the helix axis (v → −v, the two strands change sides). Both are turns of
+   the molecule in 3D, not mirror images of it, so only places change: texts stay upright and readable, and the groove
+   marks keep their sides (drawNA). Done here, at the last step to the page, so that everything worked out in (u, v)
+   (layouts, bends, helix placements, hand edits) is turned with it; pageUV undoes it. u turns about the middle column,
+   so the figure stays where it was */
+const viewFlip = () => { if (!S || !(isDp() || isLad())) return null; const f = (S.opt.view || {})[vert() ? 'V' : 'H']; return f && (f.b || f.a) ? f : null; };
+const flipMid = () => G && G.cols ? (G.cols.length - 1) * DP.W / 2 : 0;
+const XY0 = (u, v) => { const f = viewFlip(); if (f) { if (f.b) u = 2 * flipMid() - u; if (f.a) v = -v; } return vert() ? [v, u] : [u, v]; };
+const pageUV = p => { const q = vert() ? [p[1], p[0]] : [p[0], p[1]], f = viewFlip(); if (f) { if (f.b) q[0] = 2 * flipMid() - q[0]; if (f.a) q[1] = -q[1]; } return q; };
+// the turn of a reflected view reads the other way on the page
+const flipDet = () => { const f = viewFlip(); return f ? (f.b ? -1 : 1) * (f.a ? -1 : 1) : 1; };
 /* Several helices: the bend entries place every helix relative to the first (segPlanOf), which is drawn as the frame.
    The first helix's own placement (G.segP[0]: unturned at its own columns unless turned or moved by hand) then places
    that frame on the page, so turning the first helix turns it alone and the others stay where they are on the page,
@@ -1692,7 +1703,7 @@ function unbendUV(x0, y0) {
   return best ? best.p : [x, y];
 }
 const XY = (u, v) => { const q = bendUV(u, v); return XY0(q[0], q[1]); };
-const UV = p => vert() ? unbendUV(p[1], p[0]) : unbendUV(p[0], p[1]);
+const UV = p => unbendUV(...pageUV(p));
 // how much the drawing is turned at (u, v), in screen degrees: for boxes that have to turn with their arm
 const turnAt = (u, v) => { const a = XY(u, v), b = XY(u + 1, v), a0 = XY0(u, v), b0 = XY0(u + 1, v); return (Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(b0[1] - a0[1], b0[0] - a0[0])) * 180 / Math.PI; };
 const isRNA = nt => /^[ACGUI]$/.test(nt.rn);
@@ -1801,7 +1812,7 @@ function pageVert(p) {
 // the page direction away from the strand at p: its sign across the name (x when names stand as in the vertical map)
 function outNeg(p, eV) {
   const [u, v] = UV(p), sg = v < 0 ? -1 : 1;
-  if (onLink(u) || !G.bendPlan || !G.bendPlan.length) return v < 0;
+  if (onLink(u) || !G.bendPlan || !G.bendPlan.length) return (v < 0) !== !!(viewFlip() || {}).a;
   const q = XY(u, v + sg); return eV ? q[0] - p[0] < 0 : q[1] - p[1] < 0;
 }
 // the turn of a boxed name (degrees, kept between −90° and 90° so it never reads upside down); 0 when names stay level
@@ -2192,10 +2203,11 @@ function drawNA(gDNA, cs) {
       // only touched groove edges are drawn, so untouched bases stay clean. Both bases of a Watson–Crick pair face
       // the major groove with the same edge, so the major side is the same edge (−u) for every pair on both strands.
       // The two grooves differ in shape as well as colour (solid bar / three dots), so they stay apart in greyscale too.
-      const vc = s * DP.off;
-      if (touched.has(n + 'BM')) rectUV(u - bu - DP.bar - 0.5, u - bu, vc - bv + 1, vc + bv - 1, {fill: DPC.M});
+      // Seen from the back, −u is on the other side of the page: the marks are swapped to stay where the legend says
+      const vc = s * DP.off, gs = (viewFlip() || {}).b ? -1 : 1;
+      if (touched.has(n + 'BM')) rectUV(u - gs * (bu + DP.bar + 0.5), u - gs * bu, vc - bv + 1, vc + bv - 1, {fill: DPC.M});
       if (touched.has(n + 'Bm')) for (let q = -1; q <= 1; q++) {
-        const c0 = NXk(n, u + bu + DP.bar / 2 + 0.3, vc + q * (bv - 3.5), armAt(u));
+        const c0 = NXk(n, u + gs * (bu + DP.bar / 2 + 0.3), vc + q * (bv - 3.5), armAt(u));
         el('circle', {cx: c0[0].toFixed(1), cy: c0[1].toFixed(1), r: 1.9, fill: DPC.m}, g);
       }
     }
@@ -2271,8 +2283,9 @@ function drawNA(gDNA, cs) {
       el('title', {}, g, tip || L('鎖の端。ドラッグで移動', 'Strand end; drag to move'));
     };
     const nick = (at, t, k) => endLab(at.x, at.y, k, [[0, 0, t, at['text-anchor']]], fsIn, L('鎖の端（ニック・ギャップ）。ドラッグで移動', 'Strand end (nick or gap); drag to move'));
-    if (G.segs) {
-      // helix by helix the strand ends point every way: each label sits beyond its end, upright, along the row
+    if (G.segs || viewFlip()) {
+      // helix by helix (or in a turned view) the strand ends point every way: each label sits beyond its end,
+      // upright, along the row
       for (const [n, end] of [[a, 5], [z, 3]]) {
         const w = G.where[n], sg = w.row === 0 ? -1 : 1, dir = (end === 5) === (w.row === 0) ? -1 : 1, u = w.c * DP.W;
         // next to another nucleotide of its row (a nick, a hairpin's tail): beyond the phosphates instead
@@ -2342,7 +2355,7 @@ function drawDp() {
       if (!pm && G.bendPlan && G.bendPlan.length) { const uv = UV([x, y]), lk = G.segs && (G.segs[armAt(uv[0])] || {}).link, tu = lk ? 0 : turnAt(...uv); if (Math.abs(tu) > 0.5) { deg += tu; rot = true; }
         deg = ((deg + 540) % 360) - 180; if (deg > 90.5 || deg < -90.5) { deg = ((deg + 360) % 360) - 180; flip = true; } }
       const tg = rot ? el('g', {transform: `rotate(${deg.toFixed(1)})`}, g) : g;
-      const sw = (a, b) => flip ? b : a, side = pm ? outNeg([x, y], eV) : v < 0;
+      const sw = (a, b) => flip ? b : a, side = pm ? outNeg([x, y], eV) : (v < 0) !== !!(viewFlip() || {}).a;
       const at = eV ? {x: sw(side ? -d : d, side ? d : -d), y: f * 0.36, 'text-anchor': sw(side ? 'end' : 'start', side ? 'start' : 'end')}
         : nRot() !== 'flat' ? {x: sw(side ? d : -d, side ? -d : d), y: f * 0.36, 'text-anchor': sw(side ? 'start' : 'end', side ? 'end' : 'start')}
         : {x: 0, y: sw(side ? -d - 1 : d + f * 0.78, side ? d + f * 0.78 : -d - 1), 'text-anchor': 'middle'};
@@ -3800,7 +3813,8 @@ function segMoveFirst(e, now) {
   });
   // on the page: the shift, or the turn (on-end views swap the axes, which turns the other way)
   const pc = XY0(...drag.c);
-  drag.vis = drag.mode === 'm' ? {t: XY0(...d)} : {r: (vert() ? -rot : rot) * 180 / Math.PI, c: pc};
+  const o0 = XY0(0, 0), d1 = XY0(...d);
+  drag.vis = drag.mode === 'm' ? {t: [d1[0] - o0[0], d1[1] - o0[1]]} : {r: (vert() ? -rot : rot) * flipDet() * 180 / Math.PI, c: pc};
   drag.moved = true;
   if (!drag.raf) drag.raf = requestAnimationFrame(() => {
     if (!drag) return; drag.raf = 0;
@@ -3811,7 +3825,6 @@ function segMoveFirst(e, now) {
   });
 }
 // page point → (u, v) before the on-end swap
-const pageUV = p => vert() ? [p[1], p[0]] : [p[0], p[1]];
 /* While an arm is turned or moved, every name, strand-end label and legend keeps its place in the frame of one arm.
    A residue name goes with the arm holding the nucleotides it touches (as autoPlace put it), not with the arm its
    page point happens to be nearest: below a shifted arm, names of the arm before it would otherwise jump across */
@@ -4202,6 +4215,7 @@ function panel() {
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。残基が多くて縦に長すぎるときは「横」にすると、上下 2 段に左から並べます（縦と横の配置は別々に覚えます）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order). When the columns get too long, "Horizontal" lays the two sides out as rows, left to right (each direction keeps its own positions).')}</div>
 `) : sec(L('図の型', 'Layout'), `
     <div class="r"><select id="oKind">${[['V', L('展開図（縦）', 'Unrolled, vertical')], ['H', L('展開図（横）', 'Unrolled, horizontal')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${kindDir() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${isDp() || isLad() ? (f => `<div class="r" title="${L('分子を 3D で 180° 回して、反対側から見た図にします（鏡像にはなりません）。文字は読める向きのまま、溝の印（主溝の棒・副溝の点）も凡例どおりの側に描きます', 'Turns the molecule 180° in 3D to show it from the other side (not a mirror image). Texts stay readable, and the groove marks (major-groove bar, minor-groove dots) stay on the side the legend gives')}"><span class="l">${L('見る向き', 'View')}</span><label title="${L('縦の軸のまわりに 180° 回す：鎖の並ぶ向き（5′→3′）が逆になります', 'Turned 180° about the axis across the helix: the strands run the other way (5′→3′)')}"><input type="checkbox" id="oViewB"${f.b ? ' checked' : ''}> ${L(`裏から見る（${vert() ? '上下' : '左右'}）`, `From the back (${vert() ? 'up–down' : 'left–right'})`)}</label></div><div class="r"><span class="l"></span><label title="${L('らせんの軸のまわりに 180° 回す：2 本の鎖の位置が入れ替わります', 'Turned 180° about the helix axis: the two strands change sides')}"><input type="checkbox" id="oViewA"${f.a ? ' checked' : ''}> ${L(`軸で裏返す（${vert() ? '左右' : '上下'}）`, `Over about the axis (${vert() ? 'left–right' : 'up–down'})`)}</label></div>`)((o.view || {})[vert() ? 'V' : 'H'] || {}) : ''}
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
     ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（結果パネルの「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、または折れの先を横に平行にずらして描きます。折れる向きは構造に合わせます。角度や位置は図の取っ手（↻・✥）をドラッグして決めます（Shift で 15° ごと）', 'Where the duplex bends at a nick or gap (the duplex bend in the results panel), the drawn duplex follows: by the angle in the structure, or with the arm beyond set aside in parallel; towards the side the structure bends to. Set the angle or place by dragging the handles (↻, ✥) on the figure (Shift: 15° steps)')}"><span class="l">${L('二本鎖の折れ', 'Duplex bend')}</span><select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ...(o.bend && o.bendMode === 'right' ? [['right', L('直角に折る', 'bent at a right angle')]] : []), ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${o.bend && (o.bendMode || 'struct') === 'struct' && o.bendAng > 0 ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
     ${naLay}
@@ -4357,6 +4371,17 @@ function segify(box) {
     sel.hidden = true; sel.after(row);
   }
 }
+/* Seen from the back / turned over about the axis (viewFlip). Names moved by hand keep their place on the molecule
+   (read in (u, v) before, put back after); the others are laid out again, since the side a name runs to depends on the
+   page. Legends stay where they are */
+function turnView(k, on) {
+  const key = vert() ? 'V' : 'H', all = (S.opt.view ||= {}), f = {...(all[key] || {})}, leg = new Set(['__legend', '__chains', '__dplegend']);
+  const keep = Object.entries(S.pos).filter(([q, p]) => Array.isArray(p) && !leg.has(q)).map(([q, p]) => [q, pageUV(p)]);
+  if (on) f[k] = 1; else delete f[k];
+  all[key] = f;
+  for (const [q, uv] of keep) S.pos[q] = XY0(...uv);
+  relayout(); redraw();
+}
 // drawn side chains are kept between frames while an atom is dragged, and made again on every other change
 const redraw = () => { if (G) G.frag = {}; saveLayout(); draw(); };
 $('#side').addEventListener('change', e => {
@@ -4370,6 +4395,7 @@ $('#side').addEventListener('change', e => {
     case 'oKind': return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
     case 'oNameSty': { o.nameSty = t.value; if (t.value !== 'text') o.style = t.value;
       const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return restyle(k); panel(); return redraw(); }
+    case 'oViewB': case 'oViewA': return turnView(t.id === 'oViewB' ? 'b' : 'a', t.checked);
     case 'oPlace': o.place = t.value; relayout(); return redraw();
     // bending moves every name, so the automatic layout starts again (names moved by hand stay)
     case 'oBend': if (!switchLook(() => { o.bend = !!t.value; if (t.value) o.bendMode = t.value; })) { S.bendAdj = {}; relayoutUnrolled(); } panel(); return redraw();
@@ -4728,6 +4754,7 @@ function draftText(en, short = infoShort()) {
     marks.push(o.ntFill === 'part' ? Lx('触れた部分（塩基・糖・リン酸）を色で塗った。', ' Contacted bases, sugars and phosphates are filled.')
       : Lx('接触したヌクレオチドを鎖の色で塗った。', ' Contacted nucleotides are filled in their strand colour.'));
     if (o.grooves) marks.push(Lx('塩基の箱の太線は主溝側、3 つの点は副溝側の原子への接触を示す。', ' A bar on a base marks a contact on its major-groove edge, three dots one on its minor-groove edge.'));
+    if (viewFlip()) marks.push(Lx('図は分子を 180° 回して反対側から見た向きで描いた（鏡像ではない）。', ' The schematic shows the molecule turned by 180° (seen from the other side, not mirrored).'));
     if (o.num === 'rel') marks.push(Lx('ヌクレオチドの番号は中心からの位置（−1, +1）で、相補鎖は ′ を付けた。', ' Nucleotides are numbered from the centre (−1, +1); primes mark the complementary strand.'));    const fl = (isDp() || isLad()) && G.where ? [...flipFound()].filter(([n]) => flipShown(n)) : [];
     if (fl.length) { const nm = fl.map(([n, d]) => `${D.nts[n].ch}:${D.nts[n].rn}${D.nts[n].rs}${D.nts[n].ic || ''}` + (D.nts[n].xb ? '' : Lx('（塩基なし、C1′ で判定）', ', no base, by its C1′')));
       marks.push(Lx(`らせんの外へ反転した塩基（${nm.join('、')}；まわりの塩基対の軸から ${fl.map(([, d]) => d.toFixed(0)).join('、')} Å）は、鎖の外側に描いた。`,
