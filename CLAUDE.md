@@ -30,7 +30,8 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
 
 ## How data arrive
 
-- ShikaMol's "2D interaction diagram" section (Analysis tab) lets the owner pick the partner. `dnaMapData()` (nucleic
+- ShikaMol's chain–chain section (Analysis tab) lets the owner pick the sides; a row whose one side is nucleic acids only or
+  ligands only is a 2D-map row (the old "2D interaction diagram" section is hidden there, still used by the embed). `dnaMapData()` (nucleic
   acids) or `ligMapData()` (one ligand copy) in its `index.html` analyses the active structure and writes the result to
   localStorage `shikamol_dnamap:<id>` (newest 30 kept; `shikamol_dnamap_last` names the last), then opens a new tab
   `../shikaplot/?d=<id>`. Both pages are on strb-sho7.github.io, so they share localStorage. Each tab keeps its own figure
@@ -53,6 +54,9 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   `lig.parts` lists them ({rn, ch, rs, ic, tag, c = which part}), each atom carries `r` (its residue tag) and `c`, and
   `inner` holds the interactions between the parts (`la`, `lb`). Atom keys are then `a:<tag>:<name>`. Amino acids in `res` carry `atoms` and `bonds` for the side-chain drawing
   (older ligand files lack them; the switch is then disabled). Its layout is kept under `shikamol_dnamap_layout:<name>|lig|<ch>|<rn><rs><ic>` (parts joined by `+`).
+- Nucleic-acid data as two columns: `#oKind` has 'pp' (`kindSel`); `ppSwitch` keeps `S.opt.asPP` in the nucleic-acid layout, `start`
+  then converts with `naToPP` (data `kind: 'pp'` with `na` = the original, layout under the pp key, shared with ShikaMol's own pp
+  row of the same sides); choosing V/H/axis goes back. Nucleic `res`/`nts` may carry `bsa`/`sasa` (newer ShikaMol).
 - Protein–protein data (`kind: 'pp'`), sent from a row of ShikaMol's interface table (`ppMapData`): `pp` ({chA, chB, sym,
   sym2}: the two sides as ShikaMol names them, `*` for "everything else", the symmetry note and whether it is a 2-fold
   interface), `res` with `side` (0/1), `ss`/`sse`, `bsa`, `sasa`, and `contacts` with `a`, `b` (residue keys of the two
