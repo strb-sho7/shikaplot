@@ -14,7 +14,10 @@
 /* the panels are dark as in ShikaMol; the drawing stays on white, as it will be printed */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--text); background: var(--bg); height: 100vh; display: flex; flex-direction: column; }
+body { margin: 0; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", "Yu Gothic UI", sans-serif; color: var(--text); background: var(--bg); height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+/* The page itself never scrolls: only the panels and the figure window do. On an iPad 100vh is the height with the browser's
+   bars hidden, taller than what is seen, so the whole page could be pushed up and its top lost; 100dvh is the height seen now. */
+html { overflow: hidden; overscroll-behavior: none; }
 header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 header h1 { font-size: 15px; margin: 0 8px 0 0; display: flex; align-items: center; gap: 8px; }
 header h1 img { width: 26px; height: 26px; border-radius: 6px; box-shadow: 0 0 0 1px #ffffff22; }
@@ -5380,6 +5383,14 @@ function boot() {
   if (asked) msg(L('この図のデータはもうブラウザに残っていません（続きを編集するには「セッションを保存」で保存しておきます）', 'The data of this figure is no longer kept in this browser (save a session to keep it)'));
 }
 window.addEventListener('storage', e => { if (e.key === 'pdv_lang' && e.newValue && (e.newValue === 'en') !== EN) setLang(e.newValue); });
+/* Safari can still move the page when a field takes the focus or the on-screen keyboard opens; put it back once the
+   keyboard is away (while it is up, the shift keeps the field in sight). */
+{
+  const home = () => { const v = window.visualViewport; if ((window.scrollY || window.scrollX) && (!v || v.height > innerHeight - 80)) window.scrollTo(0, 0); };
+  addEventListener('scroll', home, {passive: true});
+  addEventListener('focusout', () => setTimeout(home, 60));
+  if (window.visualViewport) visualViewport.addEventListener('resize', home);
+}
 boot();
 }
 </script>
