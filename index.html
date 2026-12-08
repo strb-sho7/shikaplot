@@ -4206,7 +4206,7 @@ function panel() {
     ${(isDp() || isLad()) && !isLig() && !isPP() && flipFound().size ? `<div class="r" title="${L(`対のない塩基のうち、塩基の中心がまわりの塩基対の軸から ${FLIP_MIN} Å 以上離れているもの（酵素のポケットに入った損傷塩基など）を、鎖の外側に反転させて描きます`, `Unpaired bases whose centre lies ${FLIP_MIN} Å or more from the axis of the pairs around them (a damaged base in an enzyme's pocket, for example) are drawn turned out beyond their strand`)}"><label><input type="checkbox" id="oFlip"${o.flipOut !== false ? ' checked' : ''}> ${L(`反転した塩基を外に描く（${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join('、')}）`, `Flipped-out bases drawn outside (${[...flipFound().keys()].map(n => D.nts[n].rn + D.nts[n].rs).join(', ')})`)}</label></div>` : ''}
     <div class="r"><span class="l">${L(vert() ? '左に置く鎖' : '上に置く鎖', vert() ? 'Left strand' : 'Top strand')}</span><select id="oTop">${topOpts}</select></div>`}
 `;
-  const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `
+  const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `${D.na ? kindSel() : ''}
     <div class="r"><span class="l">${L('相手側の並び', 'Partner order')}</span><select id="oPpOrder"><option value="cross"${o.ppOrder === 'cross' ? ' selected' : ''}>${L('線の交差が少ない順', 'Fewest crossings')}</option><option value="seq"${o.ppOrder === 'seq' ? ' selected' : ''}>${L('配列の順', 'Sequence order')}</option></select></div>
     <div class="r"><span class="l">${L('向き', 'Direction')}</span><select id="oPpDir"><option value="v"${o.ppDir !== 'h' ? ' selected' : ''}>${L('縦（左右の列）', 'Vertical (two columns)')}</option><option value="h"${o.ppDir === 'h' ? ' selected' : ''}>${L('横（上下の段）', 'Horizontal (two rows)')}</option></select></div>
     <div class="r"><span class="l">${o.ppDir === 'h' ? L('段の間隔', 'Row gap') : L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
@@ -4214,7 +4214,7 @@ function panel() {
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。残基が多くて縦に長すぎるときは「横」にすると、上下 2 段に左から並べます（縦と横の配置は別々に覚えます）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order). When the columns get too long, "Horizontal" lays the two sides out as rows, left to right (each direction keeps its own positions).')}</div>
 `) : sec(L('図の型', 'Layout'), `
-    <div class="r"><select id="oKind">${[['V', L('展開図（縦）', 'Unrolled, vertical')], ['H', L('展開図（横）', 'Unrolled, horizontal')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')]].map(([v, n]) => `<option value="${v}"${kindDir() === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${kindSel()}
     ${isDp() || isLad() ? (f => `<div class="r" title="${L('分子を 3D で 180° 回して、反対側から見た図にします（鏡像にはなりません）。文字は読める向きのまま、溝の印（主溝の棒・副溝の点）も凡例どおりの側に描きます', 'Turns the molecule 180° in 3D to show it from the other side (not a mirror image). Texts stay readable, and the groove marks (major-groove bar, minor-groove dots) stay on the side the legend gives')}"><span class="l">${L('見る向き', 'View')}</span><label title="${L('縦の軸のまわりに 180° 回す：鎖の並ぶ向き（5′→3′）が逆になります', 'Turned 180° about the axis across the helix: the strands run the other way (5′→3′)')}"><input type="checkbox" id="oViewB"${f.b ? ' checked' : ''}> ${L(`裏から見る（${vert() ? '上下' : '左右'}）`, `From the back (${vert() ? 'up–down' : 'left–right'})`)}</label></div><div class="r"><span class="l"></span><label title="${L('らせんの軸のまわりに 180° 回す：2 本の鎖の位置が入れ替わります', 'Turned 180° about the helix axis: the two strands change sides')}"><input type="checkbox" id="oViewA"${f.a ? ' checked' : ''}> ${L(`軸で裏返す（${vert() ? '左右' : '上下'}）`, `Over about the axis (${vert() ? 'left–right' : 'up–down'})`)}</label></div>`)((o.view || {})[vert() ? 'V' : 'H'] || {}) : ''}
     ${isDp() ? `<div class="r"><span class="l">${L('残基の置き方', 'Residue layout')}</span><select id="oPlace"><option value="column"${o.place === 'column' ? ' selected' : ''}>${L('鎖の横に列でそろえる', 'In columns beside the strands')}</option><option value="free"${o.place === 'free' ? ' selected' : ''}>${L('触れている所の近くに散らす', 'Near what they touch')}</option></select></div>` : ''}
     ${(isDp() || isLad()) && dnaBends().some(b => b.ang >= 20) ? (b0 => `<div class="r" title="${L('ニック・ギャップで二本鎖が折れている構造（結果パネルの「二本鎖の折れ」）で、図の二本鎖も折ります。構造の角度で、または折れの先を横に平行にずらして描きます。折れる向きは構造に合わせます。角度や位置は図の取っ手（↻・✥）をドラッグして決めます（Shift で 15° ごと）', 'Where the duplex bends at a nick or gap (the duplex bend in the results panel), the drawn duplex follows: by the angle in the structure, or with the arm beyond set aside in parallel; towards the side the structure bends to. Set the angle or place by dragging the handles (↻, ✥) on the figure (Shift: 15° steps)')}"><span class="l">${L('二本鎖の折れ', 'Duplex bend')}</span><select id="oBend">${[['', L('折らない', 'straight')], ['struct', L('構造の角度で折る', 'bent as in the structure')], ...(o.bend && o.bendMode === 'right' ? [['right', L('直角に折る', 'bent at a right angle')]] : []), ['step', L('平行にずらす', 'side by side')]].map(([v, t]) => `<option value="${v}"${(o.bend ? o.bendMode || 'struct' : '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select>${o.bend && (o.bendMode || 'struct') === 'struct' && o.bendAng > 0 ? ` <input type="number" id="oBendAng" min="0" max="180" step="5" value="${o.bendAng || ''}" placeholder="${Math.round(b0.ang)}" style="width:4.5em" title="${L('角度を手で決めるとき（空欄で構造の値）。最初の折れに使います', 'Type an angle to use instead of the structure\'s (blank: from the structure); used for the first bend')}">°` : ''}</div>`)(dnaBends().find(b => b.ang >= 20)) : ''}
@@ -4322,7 +4322,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
    panel's change handler and the saved options are untouched; a button sets it and sends the same change event.
    SEG_SHORT gives short button texts for lists whose entries are long; the full entry becomes the button's title */
 const SEG_SHORT = () => ({
-  oKind: {V: L('縦', 'Vertical'), H: L('横', 'Horizontal'), axis: L('軸方向', 'Axial')},
+  oKind: {V: L('縦', 'Vertical'), H: L('横', 'Horizontal'), axis: L('軸方向', 'Axial'), pp: L('2列', 'Two columns')},
   oPlace: {column: L('列にそろえる', 'Columns'), free: L('近くに散らす', 'Near contacts')},
   oBend: {'': L('折らない', 'Straight'), struct: L('構造の角度', 'As in structure'), right: L('直角', 'Right angle'), step: L('平行にずらす', 'Side by side')},
   oRot: {diag: L('斜め', 'Slanted'), up: L('縦', 'On end'), flat: L('横', 'Flat')},
@@ -4392,7 +4392,8 @@ $('#side').addEventListener('change', e => {
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
   switch (t.id) {
-    case 'oKind': return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
+    case 'oKind': if (t.value === 'pp' || isPP()) return ppSwitch(t.value);
+      return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
     case 'oNameSty': { o.nameSty = t.value; if (t.value !== 'text') o.style = t.value;
       const k = unrolledKind(kindDir(), t.value); if (k !== o.kind) return restyle(k); panel(); return redraw(); }
     case 'oViewB': case 'oViewA': return turnView(t.id === 'oViewB' ? 'b' : 'a', t.checked);
@@ -4966,7 +4967,7 @@ function infoUpdate() {
       <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
       <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
   </div>
-  <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「2D 相互作用図」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "2D interaction diagram"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
+  <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「チェーン間の相互作用と界面面積」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "Chain interactions and interface area"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
   box.scrollTop = scroll;
 }
 async function copyText(t) {
@@ -5341,10 +5342,47 @@ function start(data, layout) {
   let old = layout;
   if (!old) try { old = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {}
   S = freshLayout(old);
+  // nucleic-acid data last shown as two columns (the choice is kept in the nucleic-acid layout): draw it so again
+  if (D.nts && S.opt.asPP) {
+    D = Object.assign(naToPP(data), {na: data}); old = null;
+    try { old = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {}
+    S = freshLayout(old);
+  }
   setName();
   $('#empty').style.display = 'none';
   if (isLig()) { S.opt.kind = 'lig'; G = {lig: ligRingsOf()}; } else if (isPP()) { S.opt.kind = 'pp'; G = {}; } else buildLadder();
   panel(); draw(); saveLayout(); undoReset();
+}
+/* Nucleic-acid data drawn as two columns, like an interface between two chains: the residues on one side, the
+   nucleotides they touch on the other, one line per interaction. The data are made from the nucleic-acid data here
+   (D.na keeps those, for going back); the two-column figure has a layout of its own, shared with an interface figure
+   of the same two sides sent from ShikaMol. Strand pairs, grooves and metal bridges are not part of this view */
+function naToPP(d) {
+  const ntKey = n => `${n.ch}|${n.rs}|${n.ic || ''}|${n.rn || n.b}`, used = new Set(d.contacts.map(c => c.n));
+  const res = d.res.map(r => ({...r, side: 0, bsa: r.bsa || 0, sasa: r.sasa || 0}));
+  d.nts.forEach((n, i) => { if (used.has(i)) res.push({key: ntKey(n), ch: n.ch, rn: n.rn || n.b, rs: n.rs, ic: n.ic || '', kind: 'nuc', one: n.b, side: 1, bsa: n.bsa || 0, sasa: n.sasa || 0, ss: ''}); });
+  const contacts = d.contacts.map(c => ({a: c.r, b: ntKey(d.nts[c.n]), t: c.t, d: c.d, aa: c.ra || '', ba: c.na || '', sub: c.sub || '', w: c.w || '', twin: 0}));
+  const chs = side => [...new Set(res.filter(r => r.side === side).map(r => r.ch))].join('+');
+  // ShikaMol measures the nucleic acid as its side A; here it is the second column
+  const ana = d.ana ? {...d.ana, sideA: d.ana.sideB, sideB: d.ana.sideA} : undefined;
+  return {v: 2, kind: 'pp', name: d.name, cut: d.cut, made: d.made, crit: d.crit, colors: d.colors, ...(ana ? {ana} : {}),
+    pp: {chA: chs(0), chB: chs(1), sym: '', sym2: false}, res, contacts};
+}
+// the layout list of nucleic-acid data: the three nucleic-acid views and the two-column one
+const kindSel = () => `<div class="r"><select id="oKind">${[['V', L('展開図（縦）', 'Unrolled, vertical')], ['H', L('展開図（横）', 'Unrolled, horizontal')], ['axis', L('軸方向から（角度）', 'Down the axis (angles)')], ['pp', L('2列（界面の図と同じ形）', 'Two columns (as an interface figure)')]].map(([v, n]) => `<option value="${v}"${(isPP() ? 'pp' : kindDir()) === v ? ' selected' : ''}>${n}</option>`).join('')}</select></div>`;
+// between the nucleic-acid views and two columns: each keeps its own layout; the choice goes into the nucleic-acid one
+function ppSwitch(v) {
+  const na = isPP() ? D.na : D; if (!na) return;
+  if (isPP() && v === 'pp') return;
+  saveLayout();
+  let L0 = null;
+  if (isPP()) { D = na; try { L0 = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {} }
+  else L0 = S;
+  L0 = freshLayout(L0);
+  L0.opt.asPP = v === 'pp';
+  if (v !== 'pp') { const k = v === 'axis' ? 'axis' : unrolledKind(v, L0.opt.nameSty || 'text'); if (k !== L0.opt.kind) { L0.posK[L0.opt.kind] = L0.pos; L0.opt.kind = k; L0.pos = L0.posK[k] || {}; } }
+  D = na; S = L0; saveLayout();
+  start(na, v === 'pp' ? null : S);
 }
 function setName() {
   $('#name').textContent = `${D.name}${isPP() ? ` — ${ppChs(D.pp.chA).join(' + ')} ⇄ ${D.pp.chB === '*' ? L(ppChs(D.pp.chA).join(' + ') + ' 以外', 'all but ' + ppChs(D.pp.chA).join(' + ')) : ppChs(D.pp.chB).join(' + ')}` : ''}${isLig() ? ` — ${D.lig.parts ? D.lig.parts.map(p => p.rn + ' ' + p.ch + p.rs + (p.ic || '')).join(', ') : `${D.lig.rn} ${D.lig.ch}${D.lig.rs}${D.lig.ic || ''}`}` : ''} — ${L('相互作用', 'interactions')} ${D.contacts.length}`;
@@ -5374,8 +5412,8 @@ $('#lang').onchange = e => setLang(e.target.value);
 function emptyPage() {
   $('#empty').style.display = '';
   srcOpen(true);
-  $('#empty').innerHTML = L('上の欄に PDB ID を入れるか構造ファイルを選ぶ（ページにドロップしても可）と、相手を選んで図を作れます。<br><a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a> の「解析」タブの「2D 相互作用図」から送ることもできます。保存したセッション（.json）は「セッションを開く」で続きから編集できます。',
-    'Enter a PDB ID above or choose a structure file (or drop it on the page), then pick the partner and draw.<br>The figure can also be sent from the "2D interaction diagram" section in the Analysis tab of <a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a>. A saved session (.json) opens with "Open session".');
+  $('#empty').innerHTML = L('上の欄に PDB ID を入れるか構造ファイルを選ぶ（ページにドロップしても可）と、相手を選んで図を作れます。<br><a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a> の「解析」タブの「チェーン間の相互作用と界面面積」で解析し、結果の表の行から送ることもできます。保存したセッション（.json）は「セッションを開く」で続きから編集できます。',
+    'Enter a PDB ID above or choose a structure file (or drop it on the page), then pick the partner and draw.<br>The figure can also be sent from a row of the results table after an analysis under "Chain interactions and interface area" in the Analysis tab of <a href="https://strb-sho7.github.io/shikamol/">ShikaMol</a>. A saved session (.json) opens with "Open session".');
 }
 /* every figure ShikaMol sends has a key of its own (shikamol_dnamap:<id>) and opens in a new tab as ?d=<id>, so a tab
    keeps its figure while others are sent (for comparing). Without ?d the page opens the last one sent. ShikaMol keeps
