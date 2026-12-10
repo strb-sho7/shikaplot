@@ -198,6 +198,9 @@ langStatic();
 
 /* interaction types: the keys match ShikaMol's; colours are chosen for a white page (ShikaMol's are for a dark viewer) */
 const TYPES = {
+  // a covalent bond between the residue and the nucleic acid or ligand (retinal–Lys, a trapped glycosylase): no
+  // interaction, ShikaMol lists it apart; drawn as a bond
+  cov:     {ja: '共有結合', en: 'Covalent bond', c: '#222222', dash: 'solid', w: 2},
   salt:    {ja: '塩橋', en: 'Salt bridge', c: '#d1342c', dash: 'dash', w: 1.6},
   hb:      {ja: '水素結合', en: 'Hydrogen bond', c: '#1f5fbf', dash: 'dot', w: 1.6},
   water:   {ja: '水を介した水素結合', en: 'Water-mediated H-bond', c: '#169bb0', dash: 'solid', w: 1.4},
@@ -957,11 +960,12 @@ const resByKey = () => new Map(D.res.map(r => [r.key, r]));
 function shownContacts() {
   const hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh), on = S.opt.types;
   // residues with fewer typed interactions than asked are left out (for crowded complexes such as CRISPR–DNA)
-  const nIx = new Map(); if (S.opt.minIx > 0) D.contacts.forEach(c => { if (c.t !== 'cont' && on[c.t] && on[c.t].on) nIx.set(c.r, (nIx.get(c.r) || 0) + 1); });
+  // a residue bonded covalently to the nucleic acid or ligand always stays: the bond is no interaction to count
+  const nIx = new Map(), cov = new Set(); if (S.opt.minIx > 0) D.contacts.forEach(c => { if (c.t === 'cov') cov.add(c.r); else if (c.t !== 'cont' && on[c.t] && on[c.t].on) nIx.set(c.r, (nIx.get(c.r) || 0) + 1); });
   const R = resByKey(), ion = k => !!ionOf(R.get(k));
   return D.contacts.filter(c => on[c.t] && on[c.t].on && !hid.has(c.r) && !hidCh.has(c.r.split('|')[0]) && (isLig() || G.where[c.n])
     && (S.opt.ions !== false || !ion(c.r))
-    && (!(S.opt.minIx > 0) || ion(c.r) || (nIx.get(c.r) || 0) >= S.opt.minIx));
+    && (!(S.opt.minIx > 0) || ion(c.r) || cov.has(c.r) || (nIx.get(c.r) || 0) >= S.opt.minIx));
 }
 function chainName(ch) { return S.names[ch] || ch; }
 // palettes, the same lists as ShikaMol's; 'mol' keeps the colours ShikaMol sent
@@ -4696,6 +4700,7 @@ function critOf(t, en, full) {
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å${full ? '、ずれ < 2.0 Å' : ''}`, `cation–ring centroid ≤ ${num(c.catpi)} Å${full ? ', offset < 2.0 Å' : ''}`);
     case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å${full ? '、C–X···A 165 ± 30°、X···A–Y 120 ± 30°' : ''}`, `halogen–acceptor ≤ ${num(c.hal)} Å${full ? ', C–X···A 165 ± 30° and X···A–Y 120 ± 30°' : ''}`);
     case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
+    case 'cov': return Lx(`共有結合半径（Cordero ら 2008）の和 + 0.4 Å 以内（相互作用には数えない）`, `within the sum of the covalent radii (Cordero et al., 2008) + 0.4 Å (not counted as interactions)`);
     case 'cont': return Lx(`水素以外の原子間 ≤ ${(+D.cut).toFixed(1)} Å（上のどれにも当たらないもの）`, `any non-hydrogen atoms ≤ ${(+D.cut).toFixed(1)} Å (none of the above)`);
   }
   return null;
@@ -4747,7 +4752,7 @@ function infoCounts() {
   return {cs, shown: shown.size, typed: [...shown].filter(k => typed.has(k) && !ionOf(R.get(k))).length, cont: [...shown].filter(k => !typed.has(k)).length,
     ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
 }
-const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
+const TYPE_EN = {cov: 'covalent bonds', salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
   catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'other contacts'};
 // a colour in words for the draft legend (the owner checks it against the figure)
 function colourName(hex, en) {
@@ -4852,6 +4857,7 @@ function draftText(en, short = infoShort()) {
       + (bends.length ? `二本鎖の折れの角度は、両側の二本鎖（それぞれ ${BEND_MIN_BP} bp 以上）のらせん軸のなす角として ShikaPlot で求めた。軸は各塩基対の C1′–C1′ ベクトルに最も垂直な向き（最小二乗）とした。` : '')
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
+    .concat(types.includes('cov') ? ['Cordero B, Gómez V, Platero-Prats AE, Revés M, Echeverría J, Cremades E, Barragán F, Alvarez S (2008) Covalent radii revisited. Dalton Trans 2008:2832–2838. doi:10.1039/b801115j'] : [])
     .concat((D.crit || {}).acc && types.includes('hb') ? ['McDonald IK, Thornton JM (1994) Satisfying hydrogen bonding potential in proteins. J Mol Biol 238:777–793. PMID:8182748'] : [])
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
   // the secondary-structure names (α2, β3) in the figure follow ShikaMol's numbering, which a reader needs to know
@@ -4861,7 +4867,7 @@ function draftText(en, short = infoShort()) {
 }
 // a draft Results paragraph: the interactions the figure shows, in words. It lists, it does not interpret; the
 // owner turns it into prose and adds the biology
-const TYPE_EN1 = {salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
+const TYPE_EN1 = {cov: 'a covalent bond', salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
   catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts'};
 function resultsText(en, short = infoShort()) {
   const k = infoCounts(), R = resByKey(), Lx = (ja, e) => en ? e : ja, cs = k.cs.filter(c => c.t !== 'cont');
