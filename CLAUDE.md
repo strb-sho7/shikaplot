@@ -62,6 +62,8 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   interface), `res` with `side` (0/1), `ss`/`sse`, `bsa`, `sasa`, and `contacts` with `a`, `b` (residue keys of the two
   sides) instead of `r`/`n`, plus `aa`/`ba` (atom names), `w` and `twin` (the turned-round copy of a 2-fold pair). Its
   layout is kept under `shikamol_dnamap_layout:<name>|pp|<chA>|<chB>`.
+- Contacts with `t: 'cov'` (any data kind) are covalent bonds ShikaMol found between the residue and the nucleic acid or ligand
+  (`TYPES.cov`: a solid black line; not an interaction: `shownContacts` keeps such residues through `minIx`; `critOf('cov')`, Cordero et al. 2008 in the refs).
 - Changing the data format means changing ShikaMol too; keep old JSON files readable.
 - The axial view asks ShikaMol to turn its 3D view by writing localStorage `shikamol_dnamap_view`
   ({center, dir, up}); ShikaMol listens for it.
