@@ -2892,7 +2892,27 @@ function relax2D(P, bonds, {adj, rings}) {
   // cross (a phosphate's oxygens piled onto the P). Opposite pairs are asked 180°; where two of the four lead on (the
   // chain through a phosphate) they are the opposite pair, so the chain runs straight through and the terminal O stand
   // across it; otherwise the pairs are taken in their order round the atom in the starting drawing
+  // a ring atom with two bonds out of the ring (the gem-dimethyl of retinal's ring): the cross pulled its two ring
+  // neighbours straight apart and set one methyl inside the ring (1U19). As in chemical drawings, the two outer bonds
+  // share the room outside the ring evenly: the three angles there are equal, on either side of the outward bisector
+  const ringSz = new Map(); [...rings].sort((a, b) => b.length - a.length).forEach(r => r.forEach(a => ringSz.set(a, r)));
+  const exo = new Map();
   adj.forEach((nb, c) => {
+    if (nb.length !== 4 || !ringSz.has(c)) return;
+    const inR = nb.filter(a => rings.some(r => r.includes(a) && r.includes(c)));
+    if (inR.length !== 2) return;
+    const r = rings.filter(q => q.includes(c) && q.includes(inR[0]) && q.includes(inR[1])).sort((a, b) => a.length - b.length)[0];
+    if (!r) return;
+    const m = r.length, inner = Math.PI * (m - 2) / m, phi = (2 * Math.PI - inner) / 6, toNb = Math.PI - inner / 2;
+    const out = nb.filter(a => !inR.includes(a));
+    exo.set(c, {inR, out, phi});
+    const ch = a => LB * 2 * Math.sin(a / 2);
+    put(out[0], out[1], ch(2 * phi), 0.5);
+    put(out[0], inR[0], ch(toNb - phi), 0.5); put(out[1], inR[1], ch(toNb - phi), 0.5);
+    put(out[0], inR[1], ch(toNb + phi), 0.5); put(out[1], inR[0], ch(toNb + phi), 0.5);
+  });
+  adj.forEach((nb, c) => {
+    if (exo.has(c)) return;
     if (nb.length === 4) {
       const on = nb.filter(a => adj[a].length > 1);
       let ord;
@@ -2906,6 +2926,19 @@ function relax2D(P, bonds, {adj, rings}) {
   // chain bond and the relaxation cannot swing them through (a phosphate stayed half folded)
   const crossFix = () => adj.forEach((nb, c) => {
     if (nb.length !== 4) return;
+    const x = exo.get(c);
+    if (x) {
+      // terminal outer atoms set on their places outside the ring, each on the side of the ring neighbour it is tied to
+      const o = P[c], [a, b] = x.inR;
+      let ux = 2 * o[0] - P[a][0] - P[b][0], uy = 2 * o[1] - P[a][1] - P[b][1]; const L = Math.hypot(ux, uy) || 1; ux /= L; uy /= L;
+      // +1 when the neighbour lies anticlockwise of the outward direction
+      const side = q => Math.sign(ux * (P[q][1] - o[1]) - uy * (P[q][0] - o[0])) || 1;
+      x.out.forEach((e, k) => { if (adj[e].length !== 1) return;
+        // the outward direction turned by phi towards the tied neighbour
+        const cs = Math.cos(x.phi), sn = Math.sin(x.phi) * side(x.inR[k]);
+        P[e] = [o[0] + LB * (ux * cs - uy * sn), o[1] + LB * (uy * cs + ux * sn)]; });
+      return;
+    }
     const on = nb.filter(a => adj[a].length > 1), t = nb.filter(a => adj[a].length === 1);
     if (on.length === 4 || t.length < 2) return;
     const o = P[c]; let ux, uy;
