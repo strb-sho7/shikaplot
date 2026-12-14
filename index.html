@@ -200,6 +200,7 @@ langStatic();
 const TYPES = {
   salt:    {ja: '塩橋', en: 'Salt bridge', c: '#d1342c', dash: 'dash', w: 1.6},
   hb:      {ja: '水素結合', en: 'Hydrogen bond', c: '#1f5fbf', dash: 'dot', w: 1.6},
+  cho:     {ja: '弱い水素結合（C–H···O）', en: 'Weak H-bond (C–H···O)', c: '#7d9fd6', dash: 'dot', w: 1.0},
   water:   {ja: '水を介した水素結合', en: 'Water-mediated H-bond', c: '#169bb0', dash: 'solid', w: 1.4},
   metal:   {ja: '金属配位', en: 'Metal coordination', c: '#8a4fd1', dash: 'solid', w: 1.4},
   pi:      {ja: 'πスタッキング', en: 'π-stacking', c: '#2a9d3c', dash: 'solid', w: 1.6},
@@ -4699,6 +4700,7 @@ function critOf(t, en, full) {
     case 'pi': return num(c.pi) && Lx(`環の重心間 ≤ ${num(c.pi)} Å${full ? '、ずれ < 2.0 Å、環の面の角度 < 30°（平行）または 60–90°（T字）' : ''}`, `ring centroids ≤ ${num(c.pi)} Å${full ? ', offset < 2.0 Å, angle between the ring planes < 30° (parallel) or 60–90° (T-shaped)' : ''}`);
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å${full ? '、ずれ < 2.0 Å' : ''}`, `cation–ring centroid ≤ ${num(c.catpi)} Å${full ? ', offset < 2.0 Å' : ''}`);
     case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å${full ? '、C–X···A 165 ± 30°、X···A–Y 120 ± 30°' : ''}`, `halogen–acceptor ≤ ${num(c.hal)} Å${full ? ', C–X···A 165 ± 30° and X···A–Y 120 ± 30°' : ''}`);
+    case 'cho': return num(c.cho) && Lx(`推定した水素と酸素 ≤ ${num(c.cho)} Å${full ? '、C···O ≤ 3.7 Å、C–H···O ≥ 120°（水素の位置は炭素に結合した重原子から推定；Derewenda ら 1995）' : ''}`, `estimated hydrogen to oxygen ≤ ${num(c.cho)} Å${full ? ', C···O ≤ 3.7 Å, C–H···O ≥ 120° (hydrogens placed from the heavy atoms bonded to the carbon; Derewenda et al., 1995)' : ''}`);
     case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
     case 'cont': return Lx('CH–π は水素をもつ炭素と芳香環の重心 ≤ 4.5 Å（推定した水素が環の軸から 1.2 Å 以内、C–H···重心 ≥ 120°）、S–π は硫黄と芳香環の重心 ≤ 6.0 Å', 'CH–π: a hydrogen-bearing carbon ≤ 4.5 Å from the aromatic ring centroid (the estimated hydrogen within 1.2 Å of the ring axis, C–H···centroid ≥ 120°); S–π: sulfur ≤ 6.0 Å from the ring centroid');
   }
@@ -4752,7 +4754,7 @@ function infoCounts() {
     ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
 }
 const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
-  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'CH–π and S–π contacts'};
+  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'CH–π and S–π contacts', cho: 'weak C–H···O hydrogen bonds'};
 // a colour in words for the draft legend (the owner checks it against the figure)
 function colourName(hex, en) {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
@@ -4845,7 +4847,7 @@ function draftText(en, short = infoShort()) {
   }
   legend += marks.join('');
   const crit = types.map(t => [t, critOf(t, en, !short)]).filter(x => x[1]);
-  const geo = short && types.some(t => ['hb', 'water', 'pi', 'catpi', 'halogen'].includes(t));     // conditions the short draft leaves out
+  const geo = short && types.some(t => ['hb', 'cho', 'water', 'pi', 'catpi', 'halogen'].includes(t));     // conditions the short draft leaves out
   const methods = en
     ? `Interactions were identified with ShikaMol (https://strb-sho7.github.io/shikamol/) using criteria adapted from PLIP (Salentin et al., 2015)${crit.length ? ': ' + crit.map(([t, c]) => `${TYPE_EN[t]}, ${c}`).join('; ') : ''}${geo ? '; the conditions on angles and ring offsets also followed PLIP' : ''}.`
       + (a && a.iface != null ? ' Buried surface area was calculated by the Shrake–Rupley method (probe radius 1.4 Å; Shrake & Rupley, 1973), and the interface area was taken as half of the total buried surface area.' : '')
@@ -4857,6 +4859,7 @@ function draftText(en, short = infoShort()) {
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
     .concat((D.crit || {}).acc && types.includes('hb') ? ['McDonald IK, Thornton JM (1994) Satisfying hydrogen bonding potential in proteins. J Mol Biol 238:777–793. PMID:8182748'] : [])
+    .concat(types.includes('cho') ? ['Derewenda ZS, Lee L, Derewenda U (1995) The occurrence of C–H···O hydrogen bonds in proteins. J Mol Biol 252:248–262. doi:10.1006/jmbi.1995.0492'] : [])
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
   // the secondary-structure names (α2, β3) in the figure follow ShikaMol's numbering, which a reader needs to know
   const sseShown = (o.sseTag || (isPP() && o.ppSse) || (isAx() && o.axLevel !== 'res')) && D.res.some(r => ppSse(r));
@@ -4866,7 +4869,7 @@ function draftText(en, short = infoShort()) {
 // a draft Results paragraph: the interactions the figure shows, in words. It lists, it does not interpret; the
 // owner turns it into prose and adds the biology
 const TYPE_EN1 = {salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
-  catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts'};
+  catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts', cho: 'a weak C–H···O hydrogen bond'};
 function resultsText(en, short = infoShort()) {
   const k = infoCounts(), R = resByKey(), Lx = (ja, e) => en ? e : ja, cs = k.cs.filter(c => c.t !== 'cont');
   const and = l => !l.length ? '' : en ? (l.length < 3 ? l.join(' and ') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]) : l.join('、');
@@ -5381,7 +5384,8 @@ $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D
 
 /* Only interactions with a name are drawn: a 'cont' contact is kept when ShikaMol named it CH–π or S–π, and close
    contacts of no type (sent by ShikaMol, and in older files) are dropped */
-const namedCont = c => c.t !== 'cont' || /CH–π|S–π/.test(c.sub || '');
+// also drops a type this version does not know (data from a newer ShikaMol), which would have no colour or name
+const namedCont = c => !!TYPES[c.t] && (c.t !== 'cont' || /CH–π|S–π/.test(c.sub || ''));
 function start(data, layout) {
   if (data && Array.isArray(data.contacts)) data.contacts = data.contacts.filter(namedCont);
   D = data;
