@@ -145,7 +145,7 @@ body.figonly header, body.figonly aside, body.figonly #sbar, body.figonly #ibar,
     <div id="srcPick2" hidden>
       <div class="r"><span class="l" data-t="相手|Partner">相手</span><select id="srcTarget"></select></div>
       <div class="r"><span class="l" data-t="距離|Distance">距離</span><input type="number" id="srcCut" min="3" max="6" step="0.1" value="4.0" style="width:4.5em"> Å
-        <span class="small" data-t="「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance for &quot;other contacts&quot;. It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">「その他の接触」の距離です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
+        <span class="small" data-t="解析で近接とみなす距離（ShikaMol の「近接（種類なし）」）です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります|the distance within which ShikaMol counts residues as close (&quot;close contact (no type)&quot;). It is the same single setting as ShikaMol's criteria: changing it here changes it in ShikaMol too">解析で近接とみなす距離（ShikaMol の「近接（種類なし）」）です。ShikaMol の「判定条件」と同じ 1 つの設定で、ここで変えると ShikaMol の表や図でもこの値になります</span></div>
       <div class="r" id="srcWithRow" hidden><span class="l" data-t="一緒に描く|Draw with">一緒に描く</span><div id="srcWith"></div></div>
       <div class="r"><span class="l"></span><button id="srcRun" class="pri" data-t="図を作る|Draw">図を作る</button>
         <button id="src3d" data-t="3D を ShikaMol で見る|View in 3D (ShikaMol)" data-tt="この構造を ShikaMol の新しいタブで開きます|Opens this structure in ShikaMol in a new tab">3D を ShikaMol で見る</button></div>
@@ -206,7 +206,7 @@ const TYPES = {
   catpi:   {ja: 'カチオン-π', en: 'Cation–π', c: '#e07b00', dash: 'dashdot', w: 1.4},
   halogen: {ja: 'ハロゲン結合', en: 'Halogen bond', c: '#13a89e', dash: 'dot', w: 1.4},
   hyd:     {ja: '疎水性', en: 'Hydrophobic', c: '#8c8c8c', dash: 'dot', w: 1.2},
-  cont:    {ja: 'その他の接触', en: 'Other contact', c: '#b5b5b5', dash: 'solid', w: 0.9},
+  cont:    {ja: 'CH–π・S–π', en: 'CH–π, S–π', c: '#b5b5b5', dash: 'solid', w: 0.9},
 };
 const TORDER = Object.keys(TYPES);
 const DASH = {solid: '', dot: '1.5 3', dash: '6 3.5', dashdot: '7 3 1.5 3', long: '10 4'};
@@ -223,7 +223,7 @@ function ladderSizes() { dpSizes(); Y.bP = vPho() + DP.pr + (S.opt.ntNum === 'ou
 let D = null, S = null, G = null;     // the data from ShikaMol, the user's layout and options, the derived ladder
 const DEF_OPT = () => ({kind: 'dpV', ladV: 2, dup: 0, resCol: 'chain', resLab: true, resSym: false, place: 'column', ntNum: 'sugar', ntFill: 'strand', grooves: true, glyLink: true, c5: true, rot: 'diag', subArrows: true, ang0: 0, axSpin: 0, axR: 'part', axZero: 'up', axDir: 'cw', axLevel: 'both', axLab: 'near', bpBars: true, domains: '', wdot: true, num: 'rel', plus1: -1, top: '', mid: true, letters: true, fmt: '1', chainTag: 'none', style: 'box', font: 11,
   legend: true, legendEn: true, chLegend: true, zoom: 1, ligNames: 'none', ligC: false, ligTag: true, ligResLab: true, linesTop: true, palP: 'mol', palN: 'mol', sz: {}, lanes: 0, minIx: 0, dragChain: false, sseTag: false, ions: true, mBridge: true, resDraw: 'label', bbGrey: true, bondW: 1.5, ppFold: true, ppOrder: 'cross', ppSse: true, ppGap: 1, ppSym: true, loopRound: true,
-  types: Object.fromEntries(TORDER.map(t => [t, {on: t !== 'cont', c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
+  types: Object.fromEntries(TORDER.map(t => [t, {on: true, c: TYPES[t].c, dash: TYPES[t].dash, w: TYPES[t].w}]))});
 
 function msg(t) { const m = $('#msg'); m.textContent = t; m.classList.add('on'); clearTimeout(msg.t); msg.t = setTimeout(() => m.classList.remove('on'), 2200); }
 // a ligand diagram has a layout of its own for each ligand copy
@@ -247,7 +247,11 @@ function freshLayout(old) {
     // them out
     if (s.opt.onlyCont === false) s.opt.types.cont = {...s.opt.types.cont, on: false};
     delete s.opt.onlyCont;
+    // 'cont' used to be every close contact of no type (off at first); it is now only the CH–π / S–π lines, on like
+    // the other named interactions
+    if (!old.opt || !old.opt.contNamed) s.opt.types.cont = {...s.opt.types.cont, on: true};
   }
+  s.opt.contNamed = 1;
   s.posK = s.posK || {};
   s.movedK = s.movedK || {};
   return s;
@@ -1462,7 +1466,7 @@ function legends(cs, R, shownRes, at) {
       el('line', {x1: 0, y1: yy, x2: 30, y2: yy, stroke: o.c, 'stroke-width': o.w, 'stroke-dasharray': DASH[o.dash], 'stroke-linecap': 'round'}, g);
       if (t === 'water' && S.opt.wdot) el('circle', {cx: 15, cy: yy, r: 2.8, fill: '#111'}, g);
       const name = S.opt.legendEn ? TYPES[t].en : TYPES[t].ja;
-      el('text', {x: 38, y: yy + 4, 'font-size': 11, fill: '#111827'}, g, name + (t === 'cont' ? ` (≤ ${D.cut} Å)` : ''));
+      el('text', {x: 38, y: yy + 4, 'font-size': 11, fill: '#111827'}, g, name);
     });
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 4, width: bb.width + 8, height: bb.height + 8, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
   }
@@ -4194,7 +4198,7 @@ function panel() {
   const counts = {}; D.contacts.concat(D.inner || []).forEach(c => { counts[c.t] = (counts[c.t] || 0) + 1; });
   const typeRows = TORDER.filter(t => counts[t]).map(t => {
     const s = o.types[t];
-    return `<tr><td><label${t === 'cont' ? ` title="${L(`どれにも当たらない ${D.cut} Å 以内の接触と、ShikaMol が CH–π・S–π とした接触（環の重心まで。ほかの相互作用がある残基にも出ます）。チェックすると、この接触しかない残基も描きます`, `Contacts within ${D.cut} Å that are none of the above, and those ShikaMol marks CH–π or S–π (to the ring centroid; also for residues with other interactions). Ticked, residues with only these are drawn too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
+    return `<tr><td><label${t === 'cont' ? ` title="${L(`ShikaMol が CH–π・S–π とした接触（炭素・硫黄から芳香環の重心まで）。疎水性の線があるときは、そちらに含まれます。チェックを外すと、この接触しかない残基も描きません`, `Contacts ShikaMol marks CH–π or S–π (from the carbon or sulfur to the aromatic ring centroid); where there is a hydrophobic line they are part of it. Unticked, residues with only these are left out too`)}"` : ''}><input type="checkbox" data-ty="${t}" data-f="on"${s.on ? ' checked' : ''}> ${L(TYPES[t].ja, TYPES[t].en)} <span class="small">${counts[t]}</span></label></td>
       <td><input type="color" data-ty="${t}" data-f="c" value="${s.c}"></td>
       <td><select data-ty="${t}" data-f="dash" title="${L('線の種類', 'Line style')}">${Object.keys(DASH).map(d => `<option value="${d}"${d === s.dash ? ' selected' : ''}>${L(...DASH_N[d])}</option>`).join('')}</select></td>
       <td><select data-ty="${t}" data-f="w" title="${L('線の太さ', 'Line width')}">${[0.6, 0.9, 1.2, 1.4, 1.6, 2, 2.5].map(w => `<option value="${w}"${w === +s.w ? ' selected' : ''}>${w}</option>`).join('')}</select></td></tr>`;
@@ -4312,7 +4316,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
   </details>` : '') + sec(`${L('残基', 'Residues')} <span class="small">${D.res.length}</span>`, `
     <div class="r" title="${L('種類の決まった相互作用（水素結合・塩橋など）がこの本数より少ない残基を図から外します。接触の多い複合体（CRISPR など）で残基を絞るときに。0 ですべて', 'Leaves out residues with fewer typed interactions (H-bonds, salt bridges, …) than this; for crowded complexes such as CRISPR. 0 shows all')}"><span class="l">${L('相互作用の数', 'Interactions')}</span><input type="number" id="oMinIx" min="0" max="20" step="1" value="${o.minIx || 0}" style="width:52px"> ${L('本以上の残基だけ', 'or more only')}</div>
     <div class="r"><button id="bShowAll">${L('すべて表示に戻す', 'Show all')}</button></div>
-    <div class="small">${L('チェックを外すと図から外し、残りを自動で詰め直します（手で動かした残基はそのまま）。* は「その他の接触」だけの残基。', 'Untick to leave out; the rest close up automatically (residues you moved stay). * marks residues with contacts only.')}</div>
+    <div class="small">${L('チェックを外すと図から外し、残りを自動で詰め直します（手で動かした残基はそのまま）。* は CH–π・S–π だけの残基。', 'Untick to leave out; the rest close up automatically (residues you moved stay). * marks residues with CH–π or S–π only.')}</div>
     ${chHtml}
 `);
   const nucTab = isLig() || isPP() ? '' : sec(naKind(), `
@@ -4696,7 +4700,7 @@ function critOf(t, en, full) {
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å${full ? '、ずれ < 2.0 Å' : ''}`, `cation–ring centroid ≤ ${num(c.catpi)} Å${full ? ', offset < 2.0 Å' : ''}`);
     case 'halogen': return num(c.hal) && Lx(`ハロゲン–受容体 ≤ ${num(c.hal)} Å${full ? '、C–X···A 165 ± 30°、X···A–Y 120 ± 30°' : ''}`, `halogen–acceptor ≤ ${num(c.hal)} Å${full ? ', C–X···A 165 ± 30° and X···A–Y 120 ± 30°' : ''}`);
     case 'hyd': return num(c.hyd) && Lx(`炭素どうし ≤ ${num(c.hyd)} Å`, `carbon–carbon ≤ ${num(c.hyd)} Å`);
-    case 'cont': return Lx(`水素以外の原子間 ≤ ${(+D.cut).toFixed(1)} Å（上のどれにも当たらないもの）`, `any non-hydrogen atoms ≤ ${(+D.cut).toFixed(1)} Å (none of the above)`);
+    case 'cont': return Lx('CH–π は水素をもつ炭素と芳香環の重心 ≤ 4.5 Å（推定した水素が環の軸から 1.2 Å 以内、C–H···重心 ≥ 120°）、S–π は硫黄と芳香環の重心 ≤ 6.0 Å', 'CH–π: a hydrogen-bearing carbon ≤ 4.5 Å from the aromatic ring centroid (the estimated hydrogen within 1.2 Å of the ring axis, C–H···centroid ≥ 120°); S–π: sulfur ≤ 6.0 Å from the ring centroid');
   }
   return null;
 }
@@ -4748,7 +4752,7 @@ function infoCounts() {
     ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
 }
 const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
-  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'other contacts'};
+  catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'CH–π and S–π contacts'};
 // a colour in words for the draft legend (the owner checks it against the figure)
 function colourName(hex, en) {
   const n = parseInt(hex.slice(1), 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
@@ -4786,7 +4790,7 @@ function draftText(en, short = infoShort()) {
     : isLig() ? Lx(`${part} と ${prot} の相互作用`, `the interactions of ${part} with ${prot}`)
     : Lx(`${prot} と ${part} の相互作用`, `the interactions of ${prot} with the ${part}`);
   const sym = isPP() && D.pp.sym ? Lx(`（${D.pp.sym}）`, ` (${D.pp.sym})`) : '';
-  const contNote = k.cont ? Lx(`、および ${(+D.cut).toFixed(1)} Å 以内で接触しているだけの残基`, `, and residues only in other contacts within ${(+D.cut).toFixed(1)} Å,`) : '';
+  const contNote = '';
   // what the marks of the figure mean, for the long legend only
   const marks = [];
   if (!short && !isLig() && !isPP() && !isAx()) {
@@ -4812,8 +4816,8 @@ function draftText(en, short = infoShort()) {
     ? `Interactions ${isPP() ? 'across ' + what : isLig() ? 'of ' + part + ' with ' + prot : 'of ' + prot + ' with the ' + part}${sym} in ${struct}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
     : `${struct} における${what}${sym}。線：${lineList.join('、')}。${view}${subTxt}`)
     : en
-    ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.filter(t => t !== 'cont').map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
-    : `${struct} における${what}${sym}の模式図。${types.filter(t => t !== 'cont').map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}${subTxt}`;
+    ? `Schematic of ${what}${sym} in ${struct}. Residues with ${types.map(t => TYPE_EN[t]).join(', ') || 'interactions'}${contNote} are shown${a && a.iface != null ? ` (interface area ${a.iface} Å²)` : ''}. Lines: ${lineList.join(', ')}.${view}${subTxt}`
+    : `${struct} における${what}${sym}の模式図。${types.map(t => tjaTxt(t)).join('・') || '相互作用'}を形成する残基${contNote}を示す${a && a.iface != null ? `（界面面積 ${a.iface} Å²）` : ''}。線：${lineList.join('、')}。${view}${subTxt}`;
   // how the bend is drawn, so the angles on the page are not read as measured ones
   const drawn = G && G.bendPlan && G.bendPlan.length ? G.bendPlan : null, mode = S.opt.bendMode || 'struct';
   if (drawn && bends.length) {
@@ -4957,8 +4961,8 @@ function infoText() {
   const k = infoCounts(), a = D.ana, out = [];
   out.push(`ShikaPlot — ${D.name} (${new Date().toISOString().slice(0, 10)})`);
   if (a) out.push(L(`ShikaMol 解析 ${a.n}「${a.title}」`, `ShikaMol analysis ${a.n} "${a.title}"`) + (a.iface != null ? L(`・界面面積 ${a.iface} Å²（埋没表面積 ${a.total} Å²）`, `, interface area ${a.iface} Å² (buried surface ${a.total} Å²)`) : ''));
-  out.push(L(`描いている残基 ${k.shown}（相互作用あり ${k.typed}・接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}）、描いていない残基 ${k.byHand + k.filtered}`,
-    `Residues drawn ${k.shown} (with interactions ${k.typed}, contacts only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}); not drawn ${k.byHand + k.filtered}`));
+  out.push(L(`描いている残基 ${k.shown}（相互作用あり ${k.typed}${k.cont ? `・CH–π・S–π だけ ${k.cont}` : ''}${k.ions ? `・金属イオン ${k.ions}` : ''}）、描いていない残基 ${k.byHand + k.filtered}`,
+    `Residues drawn ${k.shown} (with interactions ${k.typed}${k.cont ? `, CH–π or S–π only ${k.cont}` : ''}${k.ions ? `, metal ions ${k.ions}` : ''}); not drawn ${k.byHand + k.filtered}`));
   TORDER.filter(t => k.lines[t]).forEach(t => out.push(`  ${L(TYPES[t].ja, TYPES[t].en)}: ${k.lines[t]}  ${critOf(t, EN) || ''}`));
   for (const en of [true, false]) { const d = draftText(en); out.push('', en ? 'Draft legend' : '図の説明文（下書き）', d.legend, '', en ? 'Draft results' : '本文（Results の下書き）', resultsText(en), '', en ? 'Draft methods' : 'Methods（下書き）', d.methods); }
   out.push('', 'References', ...draftText(true).refs);
@@ -4976,7 +4980,7 @@ function infoUpdate() {
   const scroll = box.scrollTop, k = infoCounts(), a = D.ana, R = resByKey();
   box.hidden = false; box.classList.toggle('shut', infoShut); $('#ibar').classList.toggle('shut', infoShut);
   const prot = proteinOf(k.cs, EN), part = partnerOf(EN);
-  const sum = `${esc(D.name)} · ${esc(isLig() ? part + ' ⇄ ' + prot : prot + ' ⇄ ' + part)} · ${L('残基', 'residues')} ${k.shown}（${L('相互作用', 'interactions')} ${k.typed} ＋ ${L('接触だけ', 'contacts only')} ${k.cont}）${a ? ` · ${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}` : ''}`;
+  const sum = `${esc(D.name)} · ${esc(isLig() ? part + ' ⇄ ' + prot : prot + ' ⇄ ' + part)} · ${L('残基', 'residues')} ${k.shown}（${L('相互作用', 'interactions')} ${k.typed}${k.cont ? ` ＋ ${L('CH–π・S–π だけ', 'CH–π/S–π only')} ${k.cont}` : ''}）${a ? ` · ${L('ShikaMol 解析', 'ShikaMol analysis')} ${a.n}` : ''}`;
   const title = a ? (EN ? a.title.replace(/以外すべて$/, ' – everything else') : a.title) : '';
   const d = draftText(infoLang === 'en');
   const types = TORDER.filter(t => k.lines[t] || (D.contacts.some(c => c.t === t)));
@@ -4994,16 +4998,16 @@ function infoUpdate() {
       ${a && a.iface != null ? `<div>${L('界面面積', 'Interface area')} ${a.iface} Å²（${L('埋没表面積', 'buried surface')} ${a.total} Å²）</div>` : ''}
       <div class="small">${L('解析', 'Analysed')} ${esc(new Date(D.made).toLocaleString())}</div></div>
     <div><h4>${L('描いている残基', 'Residues drawn')}</h4>
-      <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}・${(+D.cut).toFixed(1)} Å 以内の接触だけ ${k.cont}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}, contacts within ${(+D.cut).toFixed(1)} Å only ${k.cont}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
+      <div>${L(`<b>${k.shown}</b> 残基：相互作用あり ${k.typed}${k.cont ? `・CH–π・S–π だけ ${k.cont}` : ''}${k.ions ? `・金属イオン ${k.ions}` : ''}`, `<b>${k.shown}</b>: with interactions ${k.typed}${k.cont ? `, CH–π or S–π only ${k.cont}` : ''}${k.ions ? `, metal ions ${k.ions}` : ''}`)}</div>
       ${isPP() ? `<div class="small">${esc(ppSide(D.pp.chA))} ${L('側', 'side')} ${k.side[0]}・${esc(D.pp.chB === '*' ? L('相手側', 'other side') : ppSide(D.pp.chB) + L(' 側', ' side'))} ${k.side[1]}</div>` : ''}
       ${k.byHand + k.filtered ? `<div class="small">${L(`描いていない残基 ${k.byHand + k.filtered}（手で隠した ${k.byHand}・表示の設定で外れた ${k.filtered}）`, `Not drawn ${k.byHand + k.filtered} (hidden by hand ${k.byHand}, left out by display options ${k.filtered})`)}</div>` : ''}
-      ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`その他の接触（${D.cut} Å 以内）と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `Other contacts (within ${D.cut} Å), and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
+      ${!S.opt.types.cont.on && D.contacts.some(c => c.t === 'cont') ? `<div class="small">${L(`CH–π・S–π と、それだけの残基は描いていません（「相互作用」タブのチェックで描きます）`, `CH–π and S–π contacts, and residues with only those, are not drawn (tick them in the Interactions tab)`)}</div>` : ''}
       <table style="margin-top:4px">${types.map(t => `<tr><td>${L(TYPES[t].ja, TYPES[t].en)}</td><td class="n">${k.lines[t] || 0}</td><td class="small">${esc(critOf(t, EN) || L('（条件はこのデータにありません）', '(criterion not in this data)'))}</td></tr>`).join('')}</table>
       <div class="small">${L('数は線の本数です。', 'Numbers are lines drawn.')}</div>
-      ${subNote() ? `<div class="small">${L('疎水性・その他の接触の細かい種類（CH–π・S–π・アルキル・π–アルキル）は、図では描き分けていません。線にマウスを重ねると出ます。一覧は ShikaMol の相互作用の表で確認してください。', 'The finer kinds of hydrophobic and other contacts (CH–π, S–π, alkyl, π–alkyl) are not drawn apart in the figure. Hover a line to see them; for the list, see the interaction table in ShikaMol.')}</div>` : ''}</div>
+      ${subNote() ? `<div class="small">${L('疎水性の線の細かい種類（CH–π・S–π・アルキル・π–アルキル）は、図では描き分けていません。線にマウスを重ねると出ます。一覧は ShikaMol の相互作用の表で確認してください。近いだけで種類の付かない接触は描きません。', 'The finer kinds of hydrophobic contacts (CH–π, S–π, alkyl, π–alkyl) are not drawn apart in the figure. Hover a line to see them; for the list, see the interaction table in ShikaMol. Close contacts of no type are not drawn.')}</div>` : ''}</div>
     <div><h4><select id="iDoc" title="${L('図の説明文（Figure legend）と Methods か、本文（Results）の段落か', 'The figure legend and Methods, or a Results paragraph')}"><option value="leg"${infoDoc === 'leg' ? ' selected' : ''}>${L('図の説明文・Methods（下書き）', 'Draft legend and Methods')}</option><option value="res"${infoDoc === 'res' ? ' selected' : ''}>${L('本文・Results（下書き）', 'Draft Results paragraph')}</option></select> <select id="iLang"><option value="en"${infoLang === 'en' ? ' selected' : ''}>English</option><option value="ja"${infoLang === 'ja' ? ' selected' : ''}>日本語</option></select> <select id="iLen" title="${L('詳しく：線や印の意味・残基ごとの相手まで書きます。簡潔：字数制限のある雑誌向けに要点だけ（Methods は共通）', 'Detailed: explains the marks and lists each residue\'s partners. Concise: the essentials, for journals with word limits (Methods are the same)')}"><option value="long"${infoLen === 'long' ? ' selected' : ''}>${L('詳しく', 'Detailed')}</option><option value="short"${infoLen === 'short' ? ' selected' : ''}>${L('簡潔', 'Concise')}</option></select> <button id="iCopy">${L('コピー', 'Copy')}</button></h4>
       <textarea id="iDraft" readonly>${esc(infoDoc === 'res' ? resultsText(infoLang === 'en') : d.legend + '\n\n' + d.methods + '\n\n' + d.refs.join('\n'))}</textarea>
-      <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（「その他の接触」を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (other contacts left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
+      <div class="small">${infoDoc === 'res' ? L('図に描いている相互作用（CH–π・S–π を除く）を並べた下書きです。解釈を加えて文章にしてください。', 'Lists the interactions drawn (CH–π and S–π left out); add the interpretation.') : L('下書きです。図に合わせて直してください。', 'A draft: edit it to fit the figure.')}</div></div>
   </div>
   <div class="go">${L('判定条件・相手・接触距離を変えるときは、ShikaMol で解析し直して送ってください（「解析」タブ →「チェーン間の相互作用と界面面積」）。接触距離だけなら「構造から作る…」の距離欄でも変えられます。', 'To change the criteria, the partner or the contact distance, analyse again in ShikaMol and send it (Analysis tab → "Chain interactions and interface area"). The contact distance alone can also be changed in "From a structure…".')}</div>`;
   box.scrollTop = scroll;
@@ -5375,7 +5379,11 @@ $('#side').addEventListener('click', e => { if (e.target.id !== 'bResetAll' || !
 $('#side').addEventListener('click', e => { if (e.target.id === 'bSegReset' && D) { delete (S.segAdj || {})[S.opt.kind]; delete (S.routeAdj || {})[S.opt.kind]; relayout(); return redraw(); } });
 $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D) return; S.hidden = []; S.hiddenCh = []; S.opt.minIx = 0; relayout(); panel(); redraw(); });
 
+/* Only interactions with a name are drawn: a 'cont' contact is kept when ShikaMol named it CH–π or S–π, and close
+   contacts of no type (sent by ShikaMol, and in older files) are dropped */
+const namedCont = c => c.t !== 'cont' || /CH–π|S–π/.test(c.sub || '');
 function start(data, layout) {
+  if (data && Array.isArray(data.contacts)) data.contacts = data.contacts.filter(namedCont);
   D = data;
   let old = layout;
   if (!old) try { old = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {}
