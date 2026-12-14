@@ -177,8 +177,9 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
-  Other contacts: `types.cont.on` (default off) alone decides both their lines and residues with only them (the old `onlyCont`
-  is gone; a layout saved with it off gets `cont` off in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
+  Only named interactions are drawn: `start` drops `cont` contacts unless ShikaMol named them CH–π or S–π (`namedCont`; close contacts of no type,
+  which ShikaMol still sends and older files hold), so type `cont` is now "CH–π・S–π" (on at first; `types.cont.on` also decides residues with
+  only them; a layout saved before, without `opt.contNamed`, gets it on once in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
   `panBy` (pinch through pointer events on `#map` in capture, `gesturechange` in Safari, the wheel on `#wrap`: a mouse wheel zooms, a trackpad swipe moves (`fromPad`: wheelDeltaY = −3 × deltaY, deltaX, `padUntil`), Ctrl/⌘ + wheel
   (pinch) zooms, Shift + wheel moves sideways; moving is also the right or middle mouse button anywhere on the view, Space + left drag (`spaceHeld`,
   `#wrap.hand`), or one finger on the white room); `centreFig` (`#midBtn` ◎ 中央へ, C key) puts the figure back in the middle; in full
