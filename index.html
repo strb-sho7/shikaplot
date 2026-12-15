@@ -199,6 +199,7 @@ langStatic();
 /* interaction types: the keys match ShikaMol's; colours are chosen for a white page (ShikaMol's are for a dark viewer) */
 const TYPES = {
   salt:    {ja: '塩橋', en: 'Salt bridge', c: '#d1342c', dash: 'dash', w: 1.6},
+  att:     {ja: '静電的引力（水素結合なし）', en: 'Electrostatic attraction (no H-bond)', c: '#e8857f', dash: 'long', w: 1.2},
   hb:      {ja: '水素結合', en: 'Hydrogen bond', c: '#1f5fbf', dash: 'dot', w: 1.6},
   cho:     {ja: '弱い水素結合（C–H···O）', en: 'Weak H-bond (C–H···O)', c: '#7d9fd6', dash: 'dot', w: 1.0},
   water:   {ja: '水を介した水素結合', en: 'Water-mediated H-bond', c: '#169bb0', dash: 'solid', w: 1.4},
@@ -239,6 +240,7 @@ function freshLayout(old) {
     Object.assign(s, old);
     s.opt = Object.assign(DEF_OPT(), old.opt || {});
     s.opt.types = Object.assign(DEF_OPT().types, (old.opt && old.opt.types) || {});
+    if (old.opt && old.opt.types && old.opt.types.salt && !old.opt.types.att) s.opt.types.att.on = old.opt.types.salt.on;
     // a layout saved before the graph view existed holds ladder positions
     if (!old.opt || !old.opt.kind) s.opt.kind = 'ladder';
     if (typeof s.opt.rot === 'boolean') s.opt.rot = s.opt.rot ? 'diag' : 'flat';
@@ -1497,6 +1499,24 @@ function typeGroup(parent, t) {
   if (!g) g = el('g', {id: `interactions-${t}`}, parent);
   return g;
 }
+/* The distance on a line (S.opt.dist), in Å: the shortest of the atom pairs the line stands for, in the line's colour
+   over a white halo (a separate text, class halo, so the PowerPoint export leaves it out like the other halos). Beside
+   the water dot it stands off the line, so the two do not cover each other. Hydrophobic and CH–π / S–π lines get none:
+   they are many, their distances say little, and the numbers covered the figure. Returns the function that moves it */
+const DIST_SKIP = new Set(['hyd', 'cont']);
+function distLabel(parent, e, list, col, t) {
+  if (!S.opt.dist || !list.length || DIST_SKIP.has(t)) return null;
+  const water = t === 'water', txt = Math.min(...list.map(c => c.d)).toFixed(1);
+  const f = {'font-size': Math.max(7, Math.round((S.opt.font || 11) * 0.75)), 'text-anchor': 'middle', class: 'dist'};
+  const halo = el('text', {...f, fill: '#fff', stroke: '#fff', 'stroke-width': 2.6, 'stroke-linejoin': 'round', class: 'dist halo'}, parent, txt);
+  const tx = el('text', {...f, fill: col}, parent, txt);
+  const put = q => {
+    const dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy) || 1, k = water && S.opt.wdot ? 7 : 0;
+    const x = ((q[0] + q[2]) / 2 - dy / l * k).toFixed(1), y = ((q[1] + q[3]) / 2 + dx / l * k + 2.8).toFixed(1);
+    for (const n of [halo, tx]) { n.setAttribute('x', x); n.setAttribute('y', y); }
+  };
+  put(e); return put;
+}
 // one line (and, for water bridges, the water as a dot); ends(np) gives the end points for a label at np
 function contactLine(parent, rk, n, part, t, list, ends) {
   const o = S.opt.types[t], r = resByKey().get(rk), nt = D.nts[n], e = ends(S.pos[rk]);
@@ -1505,11 +1525,13 @@ function contactLine(parent, rk, n, part, t, list, ends) {
   el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${nt.ch}:${nt.rn}${nt.rs}${nt.ic} ${L(...PART_N[part])}\n` +
     list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.ra}–${c.na}${c.g ? ' ' + L(...GROOVE_N[c.g]) : ''}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
   const dot = t === 'water' && S.opt.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
+  const dl = distLabel(parent, e, list, o.c, t);
   if (!lineIndex.has(rk)) lineIndex.set(rk, []);
   lineIndex.get(rk).push(np => {
     const q = ends(np);
     ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]);
     if (dot) { dot.setAttribute('cx', (q[0] + q[2]) / 2); dot.setAttribute('cy', (q[1] + q[3]) / 2); }
+    if (dl) dl(q);
   });
 }
 
@@ -3369,6 +3391,7 @@ function drawLig() {
     const ln = el('line', {x1: e[0], y1: e[1], x2: e[2], y2: e[3], stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
     el('title', {}, ln, `${L(TYPES[c.t].ja, TYPES[c.t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.na}–${c.nb}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`);
     if (c.t === 'water' && o.wdot) el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent);
+    distLabel(parent, e, [c], ty.c, c.t);
     for (const [la, T] of [[c.la, P1], [c.lb, P2]]) if (la.length > 1 && !gL.querySelector(`[data-ring="${la.join(',')}"]`)) el('circle', {cx: T[0].toFixed(1), cy: T[1].toFixed(1), r: 2.4, fill: ty.c, 'data-ring': la.join(',')}, gL);
   }
   // lines: one per residue, ligand end and type
@@ -3396,11 +3419,12 @@ function drawLig() {
       el('title', {}, ln, `${r.ch}:${r.rn}${r.rs}${r.ic} – ${D.lig.rn} ${list[0].na}\n` +
         list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.ra}–${c.na}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
       const dot = t === 'water' && o.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
+      const dl = distLabel(parent, e, list, ty.c, t);
       // a ring or charged group touched as a whole gets a light mark at its centre
       if (la.length > 1 && !gL.querySelector(`[data-ring="${las}"]`)) el('circle', {cx: T[0].toFixed(1), cy: T[1].toFixed(1), r: 2.4, fill: ty.c, 'data-ring': las}, gL);
       if (!lineIndex.has(rk)) lineIndex.set(rk, []);
       lineIndex.get(rk).push(np => { const q = ends(np); ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]);
-        if (dot) { dot.setAttribute('cx', (q[0] + q[2]) / 2); dot.setAttribute('cy', (q[1] + q[3]) / 2); } });
+        if (dot) { dot.setAttribute('cx', (q[0] + q[2]) / 2); dot.setAttribute('cy', (q[1] + q[3]) / 2); } if (dl) dl(q); });
     });
   }
   const shownRes = [...new Set(cs.map(c => c.r))];
@@ -3565,9 +3589,11 @@ function drawPP() {
       el('title', {}, ln, `${ra.ch}:${ra.rn}${ra.rs}${ra.ic} – ${rb.ch}:${rb.rn}${rb.rs}${rb.ic}\n` +
         list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.aa}–${c.ba}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
       const dot = t === 'water' && o.wdot ? el('circle', {cx: (e[0] + e[2]) / 2, cy: (e[1] + e[3]) / 2, r: 2.8, fill: '#111'}, parent) : null;
+      const dl = distLabel(parent, e, list, ty.c, t);
       const upd = () => {
         const q = ends(); ln.setAttribute('x1', q[0]); ln.setAttribute('y1', q[1]); ln.setAttribute('x2', q[2]); ln.setAttribute('y2', q[3]);
         if (dot) { dot.setAttribute('cx', (q[0] + q[2]) / 2); dot.setAttribute('cy', (q[1] + q[3]) / 2); }
+        if (dl) dl(q);
       };
       for (const q of [ka, kb]) { if (!lineIndex.has(q)) lineIndex.set(q, []); lineIndex.get(q).push(upd); }
     });
@@ -4285,6 +4311,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
       ${D.mlinks && D.mlinks.length ? `<label title="${L('核酸に触れている金属に配位しているタンパク質の残基を、金属への線で描きます（タンパク質–金属–核酸の橋渡し）', 'Protein residues coordinating a metal that touches the nucleic acid are drawn with a line to the metal (protein–metal–nucleic acid bridges)')}"><input type="checkbox" id="oMBridge"${o.mBridge !== false ? ' checked' : ''}> ${L('金属を介した相互作用（タンパク質–金属）', 'Metal bridges (protein–metal)')} <span class="small">${D.mlinks.length}</span></label>` : ''}</div>
       ${(isDp() || isLad()) && o.ionBall !== false && o.ions !== false ? slider('I', L('イオンの玉', 'Ion balls'), L('イオンの玉の大きさ', 'Size of the ion balls')) : ''}` : ''}
     <div class="r"><label><input type="checkbox" id="oWdot"${o.wdot ? ' checked' : ''}> ${L('水を介した水素結合の線に水の点', 'A dot for the water on water-mediated lines')}</label></div>
+    <div class="r"><label title="${L('線の真ん中に距離（Å）を書きます。1本の線が複数の原子の組をまとめているときは、最も短い距離です。疎水性と CH–π・S–π の線には書きません。正確な原子と距離は線にマウスを重ねると出ます', 'Writes the distance (Å) at the middle of each line. Where a line stands for several atom pairs, the shortest. Not on hydrophobic and CH–π / S–π lines. Hover a line for its atoms and distances')}"><input type="checkbox" id="oDist"${o.dist ? ' checked' : ''}> ${L('線に距離（Å）を書く', 'Write distances (Å) on the lines')}</label></div>
     ${isPP() ? '' : `    <div class="r"><label title="${L('核酸（リガンド）をまたいで引かれる線が見えるように、線を核酸の上に重ねます。外すと線は核酸の下を通ります', 'Lines crossing the nucleic acid (ligand) stay visible on top; untick to run them underneath')}"><input type="checkbox" id="oLinesTop"${o.linesTop ? ' checked' : ''}> ${L(isLig() ? '線をリガンドの上に重ねる' : '線を核酸の上に重ねる', isLig() ? 'Lines on top of the ligand' : 'Lines on top of the nucleic acid')}</label></div>`}
     <div class="small">${L(`判定は ShikaMol の「判定条件」と同じ（水素結合 ≤ ${D.crit.hb} Å など）。線にマウスを重ねると原子と距離が出ます。`, `Criteria as in ShikaMol (H-bond ≤ ${D.crit.hb} Å etc.). Hover a line for its atoms and distance.`)}</div>
 `);
@@ -4469,6 +4496,7 @@ $('#side').addEventListener('change', e => {
     case 'oBpBars': o.bpBars = t.checked; return redraw();
     case 'oDom': o.domains = t.value; DOMS = parseDomains(); panel(); return redraw();
     case 'oWdot': o.wdot = t.checked; return redraw();
+    case 'oDist': o.dist = t.checked; return redraw();
     case 'oMulti': if (!switchLook(() => { o.multi = t.value === 'multi'; })) { S.pos = {}; S.posK = {}; S.movedK = {}; S.bendAdj = {}; S.segAdj = {}; S.routeAdj = {}; S.ntAdj = {}; } buildLadder(); panel(); return redraw();
     case 'oLinkOut': o.linkOut = t.value === 'off' ? false : t.value; delete (S.segPick || {})[o.kind]; relayout(); return redraw();
     case 'oSegOpt': if (!switchLook(() => { o.segOpt = t.checked; })) { delete (S.routeAdj || {})[o.kind]; relayout(); } return redraw();
@@ -4695,7 +4723,8 @@ function critOf(t, en, full) {
   switch (t) {
     case 'hb': return num(c.hb) && Lx(`供与体–受容体 ≤ ${num(c.hb)} Å${c.sExtra ? '（S は +0.6 Å）' : ''}${full ? '、D–H···A ≥ 100°（水素の位置は供与体に結合した重原子から推定）' : ''}${c.acc ? '、受容体側の角度 ≥ 90°（HBPLUS；McDonald & Thornton, 1994）' : ''}`, `donor–acceptor ≤ ${num(c.hb)} Å${c.sExtra ? ' (+0.6 Å with S)' : ''}${full ? ', D–H···A ≥ 100° with the hydrogen position estimated from the heavy atoms bonded to the donor' : ''}${c.acc ? ', angle at the acceptor ≥ 90° (as in HBPLUS; McDonald & Thornton, 1994)' : ''}`);
     case 'water': return num(c.hb) && Lx(`水の O と両側の極性原子 2.5–${num(c.hb)} Å${full ? '、極性原子–水–極性原子の角度 71–140°' : ''}`, `water O to the polar atoms on both sides 2.5–${num(c.hb)} Å${full ? ', polar atom–water–polar atom angle 71–140°' : ''}`);
-    case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0];
+    case 'salt': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0] + (c.merge ? Lx('、うち水素結合の条件も満たすもの（反対の電荷をもつ基の原子が水素結合距離にある、通常の意味の塩橋；Donald et al., 2011）', ', also meeting the hydrogen-bond criteria (oppositely charged groups with atoms within hydrogen-bonding distance, a salt bridge in the usual sense; Donald et al., 2011)') : '');
+    case 'att': return SALT_N[c.salt] && SALT_N[c.salt][en ? 1 : 0] + Lx('、水素結合の条件は満たさないもの', ', not meeting the hydrogen-bond criteria');
     case 'metal': return num(c.metal) && Lx(`金属–N/O/S ≤ ${num(c.metal)} Å`, `metal–N/O/S ≤ ${num(c.metal)} Å`);
     case 'pi': return num(c.pi) && Lx(`環の重心間 ≤ ${num(c.pi)} Å${full ? '、ずれ < 2.0 Å、環の面の角度 < 30°（平行）または 60–90°（T字）' : ''}`, `ring centroids ≤ ${num(c.pi)} Å${full ? ', offset < 2.0 Å, angle between the ring planes < 30° (parallel) or 60–90° (T-shaped)' : ''}`);
     case 'catpi': return num(c.catpi) && Lx(`正電荷中心–環の重心 ≤ ${num(c.catpi)} Å${full ? '、ずれ < 2.0 Å' : ''}`, `cation–ring centroid ≤ ${num(c.catpi)} Å${full ? ', offset < 2.0 Å' : ''}`);
@@ -4753,7 +4782,7 @@ function infoCounts() {
   return {cs, shown: shown.size, typed: [...shown].filter(k => typed.has(k) && !ionOf(R.get(k))).length, cont: [...shown].filter(k => !typed.has(k)).length,
     ions: ions.length, byHand: byHand.length, filtered: all.size - shown.size - byHand.length, lines, side};
 }
-const TYPE_EN = {salt: 'salt bridges', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
+const TYPE_EN = {salt: 'salt bridges', att: 'electrostatic attractions without a hydrogen bond', hb: 'hydrogen bonds', water: 'water-mediated hydrogen bonds', metal: 'metal coordination', pi: 'π-stacking',
   catpi: 'cation–π interactions', halogen: 'halogen bonds', hyd: 'hydrophobic contacts', cont: 'CH–π and S–π contacts', cho: 'weak C–H···O hydrogen bonds'};
 // a colour in words for the draft legend (the owner checks it against the figure)
 function colourName(hex, en) {
@@ -4859,16 +4888,18 @@ function draftText(en, short = infoShort()) {
       + '図は ShikaPlot（https://strb-sho7.github.io/shikaplot/）で作成した。';
   const refs = ['Salentin S, Schreiber S, Haupt VJ, Adasme MF, Schroeder M (2015) PLIP: fully automated protein–ligand interaction profiler. Nucleic Acids Res 43:W443–W447. doi:10.1093/nar/gkv315']
     .concat((D.crit || {}).acc && types.includes('hb') ? ['McDonald IK, Thornton JM (1994) Satisfying hydrogen bonding potential in proteins. J Mol Biol 238:777–793. PMID:8182748'] : [])
+    .concat((D.crit || {}).merge && (types.includes('salt') || types.includes('att')) ? ['Donald JE, Kulp DW, DeGrado WF (2011) Salt bridges: geometrically specific, designable interactions. Proteins 79:898–915. doi:10.1002/prot.22927'] : [])
     .concat(types.includes('cho') ? ['Derewenda ZS, Lee L, Derewenda U (1995) The occurrence of C–H···O hydrogen bonds in proteins. J Mol Biol 252:248–262. doi:10.1006/jmbi.1995.0492'] : [])
     .concat(a && a.iface != null ? ['Shrake A, Rupley JA (1973) Environment and exposure to solvent of protein atoms. Lysozyme and insulin. J Mol Biol 79:351–371. doi:10.1016/0022-2836(73)90011-9'] : []);
   // the secondary-structure names (α2, β3) in the figure follow ShikaMol's numbering, which a reader needs to know
   const sseShown = (o.sseTag || (isPP() && o.ppSse) || (isAx() && o.axLevel !== 'res')) && D.res.some(r => ppSse(r));
   if (sseShown) legend += en ? ' Helices (α) and strands (β) are numbered from the N-terminus of each chain.' : 'ヘリックス（α）とストランド（β）は Chain ごとに N 末端から番号を付けた。';
+  if (o.dist) legend += en ? ' Numbers on the lines are interatomic distances (Å); where a line stands for several atom pairs, the shortest (not given for hydrophobic and CH–π / S–π contacts).' : '線の数字は原子間距離（Å）で、1 本の線が複数の原子の組をまとめるときは最も短いもの（疎水性と CH–π・S–π には付けていない）。';
   return {legend, methods, refs};
 }
 // a draft Results paragraph: the interactions the figure shows, in words. It lists, it does not interpret; the
 // owner turns it into prose and adds the biology
-const TYPE_EN1 = {salt: 'a salt bridge', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
+const TYPE_EN1 = {salt: 'a salt bridge', att: 'an electrostatic attraction without a hydrogen bond', hb: 'a hydrogen bond', water: 'a water-mediated hydrogen bond', metal: 'metal coordination', pi: 'π-stacking',
   catpi: 'a cation–π interaction', halogen: 'a halogen bond', hyd: 'hydrophobic contacts', cho: 'a weak C–H···O hydrogen bond'};
 function resultsText(en, short = infoShort()) {
   const k = infoCounts(), R = resByKey(), Lx = (ja, e) => en ? e : ja, cs = k.cs.filter(c => c.t !== 'cont');
@@ -5359,7 +5390,7 @@ function pptxBlob() {
 $('#bSvg').onclick = () => { if (D) saveAs('svg', () => new Blob([svgText()], {type: 'image/svg+xml'}), n => msg(L(`SVG を保存しました（${n}）`, `SVG saved (${n})`))); };
 $('#bPptx').onclick = () => { if (D) saveAs('pptx', async () => pptxBlob(), n => msg(L(`PowerPoint で保存しました（${n}）`, `PowerPoint saved (${n})`))); };
 $('#bPng').onclick = () => { if (D) saveAs('png', pngBlob, n => msg(L(`PNG を保存しました（${n}）`, `PNG saved (${n})`))); };
-$('#bSave').onclick = () => { if (D) saveAs('json', () => new Blob([JSON.stringify({shikamolDnaMap: 1, data: D, layout: S})], {type: 'application/json'}), n => msg(L(`セッションを保存しました（${n}）`, `Session saved (${n})`))); };
+$('#bSave').onclick = () => { if (D) saveAs('json', () => new Blob([JSON.stringify({shikamolDnaMap: 1, data: saveData(D), layout: S})], {type: 'application/json'}), n => msg(L(`セッションを保存しました（${n}）`, `Session saved (${n})`))); };
 $('#bOpen').onclick = () => $('#file').click();
 // a session file dropped anywhere on the page opens like "Open session"
 addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
@@ -5386,8 +5417,25 @@ $('#side').addEventListener('click', e => { if (e.target.id !== 'bShowAll' || !D
    contacts of no type (sent by ShikaMol, and in older files) are dropped */
 // also drops a type this version does not know (data from a newer ShikaMol), which would have no colour or name
 const namedCont = c => !!TYPES[c.t] && (c.t !== 'cont' || /CH–π|S–π/.test(c.sub || ''));
+/* Salt bridges with and without a hydrogen bond. With ShikaMol's "merge" on (its default), a hydrogen bond between the
+   two charged groups is folded into the salt bridge and noted in its sub ("水素結合あり" / "水素結合 n本"). Such a
+   pair is a salt bridge in the usual sense (oppositely charged groups with heavy atoms within hydrogen-bonding
+   distance; Donald et al. 2011); the others, further apart or turned the wrong way, are only an electrostatic
+   attraction. Here those become type 'att', drawn and counted apart; files are saved with 'salt' again (saveData), so the
+   data format does not change. Without merge, ShikaMol lists the hydrogen bonds as lines of their own and 'salt' stays
+   one type, named plainly. */
+function splitSalt(data) {
+  const merged = !!(data && data.crit && data.crit.merge);
+  TYPES.salt.ja = merged ? '塩橋（水素結合あり）' : '塩橋'; TYPES.salt.en = merged ? 'Salt bridge (with H-bond)' : 'Salt bridge';
+  TYPE_EN.salt = merged ? 'salt bridges with a hydrogen bond' : 'salt bridges'; TYPE_EN1.salt = merged ? 'a salt bridge with a hydrogen bond' : 'a salt bridge';
+  if (!merged) return;
+  for (const l of [data.contacts, data.inner, data.na && data.na.contacts]) (l || []).forEach(c => { if (c.t === 'salt' && !c.sub) c.t = 'att'; });
+}
+// the data as ShikaMol wrote them ('att' back to 'salt'), for files and the stored figure
+const saveData = d => JSON.parse(JSON.stringify(d, (k, v) => k === 't' && v === 'att' ? 'salt' : v));
 function start(data, layout) {
   if (data && Array.isArray(data.contacts)) data.contacts = data.contacts.filter(namedCont);
+  splitSalt(data);
   D = data;
   let old = layout;
   if (!old) try { old = JSON.parse(localStorage.getItem(layoutKey()) || 'null'); } catch (e) {}
@@ -5474,7 +5522,7 @@ function setMapId(id) {
   try { const u = new URL(location.href); if (id) u.searchParams.set('d', id); else u.searchParams.delete('d'); history.replaceState(null, '', u); } catch (e) {}
 }
 function mapStore(data) {
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), txt = JSON.stringify(data);
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), txt = JSON.stringify(saveData(data));
   const ours = () => Object.keys(localStorage).filter(k => k.startsWith(MAP_KEY + ':')).sort();
   ours().slice(0, -29).forEach(k => localStorage.removeItem(k));
   for (;;) {
