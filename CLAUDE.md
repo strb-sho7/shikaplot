@@ -177,6 +177,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
   `lanes` (graph-view name columns, 0 = auto), `minIx` (filter in `shownContacts`). Ladder sizes come from `ladderSizes()` (DP sizes, wider columns).
   `dragChain` / Shift: `dragGroup` (same chain, same side by `sideOf`) moves together. Hovering marks what a drag
   would move (`hov`, `hlShow`: `.hl` rects inside the dragged groups, removed in `svgText()`).
+  Type `att` (静電的引力（水素結合なし）) exists only here: with `D.crit.merge`, `splitSalt` (in `start`) turns `salt` contacts without `sub` into `att` and names `salt` 塩橋（水素結合あり）; `saveData` turns them back for files and `mapStore`, so the data format is unchanged. Distances on lines: `S.opt.dist` (`#oDist`), `distLabel` (not for `DIST_SKIP` hyd, cont), used by `contactLine`, `drawLig` and `drawPP`.
   Type `cho` is ShikaMol's weak C–H···O hydrogen bond (thin dotted, `D.crit.cho` = the H···O limit; Derewenda 1995 in the references); `namedCont` also drops types this version does not know. Only named interactions are drawn: `start` drops `cont` contacts unless ShikaMol named them CH–π or S–π (`namedCont`; close contacts of no type,
   which ShikaMol still sends and older files hold), so type `cont` is now "CH–π・S–π" (on at first; `types.cont.on` also decides residues with
   only them; a layout saved before, without `opt.contNamed`, gets it on once in `freshLayout`). `palN` defaults to 'mol'. Zoom and move: `zoomAt`,
