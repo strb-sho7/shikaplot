@@ -978,6 +978,18 @@ const PALS = {
   pastel: ['#8dd3c7', '#bebada', '#fb8072', '#80b1d3', '#fdb462', '#b3de69', '#fccde5', '#d9d9d9', '#bc80bd', '#ccebc5', '#ffed6f', '#ffffb3'],
   gray: ['#c8c8c8']};
 const protChains = () => [...new Set(D.res.map(r => r.ch))].sort();
+/* Chains listed for the reader (legends, panel, texts) go in the order ShikaMol's and ShikaArt's legends use: by chain ID,
+   shorter IDs first (A … Z, a … z, then AA), numbers by value (2 before 10) and after letters, as the PDB hands out IDs. The palette keeps
+   protChains' plain order, so colours do not change */
+function chainCmp(a, b) {
+  const t = s => String(s).match(/\d+|\D+/g) || [], x = t(a), y = t(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const p = x[i], q = y[i], dp = /^\d/.test(p), dq = /^\d/.test(q);
+    const c = dp && dq ? +p - +q : dp !== dq ? (dp ? 1 : -1) : p.length - q.length || (p < q ? -1 : p > q ? 1 : 0);
+    if (c) return c;
+  }
+  return x.length - y.length;
+}
 function chainColor(ch) {
   if (S.colors[ch]) return S.colors[ch];
   const pl = PALS[S.opt.palP];
@@ -1480,7 +1492,7 @@ function legends(cs, R, shownRes, at) {
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 4, width: bb.width + 8, height: bb.height + 8, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
   }
   if (S.opt.chLegend && !isDp() && !isPP()) {
-    const chs = [...new Set(shownRes.map(k => R.get(k).ch))].sort();
+    const chs = [...new Set(shownRes.map(k => R.get(k).ch))].sort(chainCmp);
     if (!S.pos.__chains) S.pos.__chains = [at[0] + 260, at[1]];
     const g = el('g', {id: 'legend-chains', transform: `translate(${S.pos.__chains})`, 'data-drag': '__chains'}, root);
     let x = 0;
@@ -2483,7 +2495,7 @@ function dpLegend(cs, R, shownRes, at) {
       DOMS.filter(d => used.has(d)).forEach(d => { txt(170, y2, d.name, readable(d.c), true); y2 += 16; });
       if (used.has(undefined)) { txt(170, y2, en ? 'Other' : 'その他', '#7f7f7f', true); y2 += 16; }
     } else if (S.opt.resCol === 'chain') {
-      [...new Set(shownRes.map(k => R.get(k).ch))].sort().forEach(ch => { txt(170, y2, chainName(ch), readable(chainColor(ch)), true); y2 += 16; });
+      [...new Set(shownRes.map(k => R.get(k).ch))].sort(chainCmp).forEach(ch => { txt(170, y2, chainName(ch), readable(chainColor(ch)), true); y2 += 16; });
     }
     if (useSym() || S.opt.resCol === 'ss') {
       const sss = [...new Set(shownRes.map(k => resSS(R.get(k))))];
@@ -2849,7 +2861,7 @@ function axLegend(R, pts, at) {
   if (pts.some(x => x.sse)) { txt(0, y, en ? 'Large: whole element (α, β, L)' : '大きい記号：二次構造要素（α・β・L）全体'); y += 17; }
   y += 4;
   if (S.opt.resCol === 'domain') DOMS.forEach(d => { txt(0, y, d.name, readable(d.c), true); y += 16; });
-  else if (S.opt.resCol === 'chain') [...new Set(pts.map(x => (x.res || R.get(x.list[0].r)).ch))].sort().forEach(ch => { txt(0, y, chainName(ch), readable(chainColor(ch)), true); y += 16; });
+  else if (S.opt.resCol === 'chain') [...new Set(pts.map(x => (x.res || R.get(x.list[0].r)).ch))].sort(chainCmp).forEach(ch => { txt(0, y, chainName(ch), readable(chainColor(ch)), true); y += 16; });
   const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 4, width: bb.width + 8, height: bb.height + 8, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
 }
 // full screen shows the whole figure; zooming and moving there change the part of it shown (figView), elsewhere the
@@ -4461,7 +4473,7 @@ function panel() {
   const byCh = new Map();
   D.res.forEach(r => { if (isPP() && !per.has(r.key)) return; if (!byCh.has(r.ch)) byCh.set(r.ch, []); byCh.get(r.ch).push(r); });
   const hid = new Set(S.hidden), hidCh = new Set(S.hiddenCh);
-  const chHtml = [...byCh.keys()].sort().map(ch => {
+  const chHtml = [...byCh.keys()].sort(chainCmp).map(ch => {
     const list = byCh.get(ch).sort((a, b) => a.rs - b.rs);
     return `<div class="chh"><input type="checkbox" data-ch="${esc(ch)}"${hidCh.has(ch) ? '' : ' checked'}><input type="color" data-chc="${esc(ch)}" value="${chainColor(ch)}">
       Chain ${esc(ch)} <input type="text" data-chn="${esc(ch)}" value="${esc(S.names[ch] || '')}" placeholder="${L('表示名', 'Label')}" title="${L('凡例と「Chain を付ける」で使う名前（例：S^A ではなく SA など）', 'Name used in the legend and chain tags')}"> <input type="number" data-cho="${esc(ch)}" value="${numOff(ch) || ''}" placeholder="±0" step="1" style="width:5.8em" title="${L('残基番号をずらす数（例：コンストラクトの 1 番が全長の 121 番なら +120）。図・一覧・説明文の番号が変わり、構造ファイルの番号はマウスを重ねたときの表示に残ります', 'Shift of the residue numbers (e.g. +120 when residue 1 of the construct is 121 of the full-length protein). Changes the numbers in the figure, lists and texts; the file numbers stay in the hover titles')}"></div>
@@ -5004,7 +5016,7 @@ const ppMulti = side => new Set(D.res.filter(r => (r.side ? 1 : 0) === side).map
 // the protein side; for a protein–protein figure, the first of the two sides
 function proteinOf(cs, en) {
   if (isPP()) return ppSide(D.pp.chA, en);
-  const R = resByKey(), chs = [...new Set(cs.flatMap(cRes).map(k => R.get(k)).filter(r => r && !ionOf(r)).map(r => r.ch))].sort();
+  const R = resByKey(), chs = [...new Set(cs.flatMap(cRes).map(k => R.get(k)).filter(r => r && !ionOf(r)).map(r => r.ch))].sort(chainCmp);
   return chs.length ? (en ? 'chain' : 'Chain') + (chs.length > 1 && en ? 's ' : ' ') + chs.map(chainName).join(', ') : '–';
 }
 // what the figure shows now, in the same terms as the drawing functions
@@ -5088,7 +5100,7 @@ function draftText(en, short = infoShort()) {
     : Lx('残基名は Chain ごとに色分けした。', ' Residue names are coloured by chain.'));
   // shifted numbering must be stated: the numbers then differ from the deposited model's
   if (anyOff()) {
-    const offs = Object.keys(S.numOff).filter(ch => +S.numOff[ch]).sort().map(ch => [chainName(ch), +S.numOff[ch]]), sg = v => (v > 0 ? '+' : '−') + Math.abs(v);
+    const offs = Object.keys(S.numOff).filter(ch => +S.numOff[ch]).sort(chainCmp).map(ch => [chainName(ch), +S.numOff[ch]]), sg = v => (v > 0 ? '+' : '−') + Math.abs(v);
     marks.push(Lx(`残基番号は構造ファイルの番号から ${offs.map(([c, v]) => `Chain ${c} で ${sg(v)}`).join('、')} ずらして示した。`,
       ` Residue numbers are shifted from those of the model by ${offs.map(([c, v]) => `${sg(v)} for chain ${c}`).join(', ')}.`));
   }

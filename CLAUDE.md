@@ -221,6 +221,7 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Secondary structure: `sseName`, `tags(t, r, f)` / `tagW` add the chain tag and, with `S.opt.sseTag`, the element after
   every residue name (all views; the axial view puts it in `sub`). Two-column view: `G.ppW` (even box widths, `ppEven`) and
   one bar line per column (`ppSse`).
+- Chains listed for the reader (legends, the chain rows, texts) are sorted by `chainCmp` (A … Z, a … z, AA, numbers after letters), the same order as ShikaMol's and ShikaArt's legends; `protChains()` keeps its plain sort because the palette colours follow it.
 - Shared: `contactLine`, `resLabel`, `typeGroup`, `legends`, `symbol`, `readable`, dragging (`lineIndex` holds update
   functions so lines follow a dragged label), `panel()` (side panel), `svgText()` (export).
 - Saving: `saveAs(ext, make, done)` (save dialog or prompt for the name). PowerPoint: `pptxBlob()` walks the live `#map` (positions from
