@@ -58,7 +58,7 @@ It is published with GitHub Pages at https://strb-sho7.github.io/shikaplot/ from
   then converts with `naToPP` (data `kind: 'pp'` with `na` = the original, layout under the pp key, shared with ShikaMol's own pp
   row of the same sides); choosing V/H/axis goes back. Nucleic `res`/`nts` may carry `bsa`/`sasa` (newer ShikaMol).
 - Protein–protein data (`kind: 'pp'`), sent from a row of ShikaMol's interface table (`ppMapData`): `pp` ({chA, chB, sym,
-  sym2}: the two sides as ShikaMol names them, `*` for "everything else", the symmetry note and whether it is a 2-fold
+  sym2}: the two sides as ShikaMol names them, plus `chains` (newer data: per protein chain {ch, seg: modelled stretches, sse: [name, from, to]}), `*` for "everything else", the symmetry note and whether it is a 2-fold
   interface), `res` with `side` (0/1), `ss`/`sse`, `bsa`, `sasa`, and `contacts` with `a`, `b` (residue keys of the two
   sides) instead of `r`/`n`, plus `aa`/`ba` (atom names), `w` and `twin` (the turned-round copy of a 2-fold pair). Its
   layout is kept under `shikamol_dnamap_layout:<name>|pp|<chA>|<chB>`.
@@ -163,7 +163,8 @@ Sections start with `/* ----------` banners: `grep -n "^/\* ----------" index.ht
 - Protein–protein view (`S.opt.kind = 'pp'`, `isPP()`; `S.opt.ppDir` v | h, `ppH()`: two rows, `ppY`, positions of the other direction in `S.posK['pp:v'|'pp:h']`; a side may be several chains, 'A+B', worded by `ppSide`, `ppMulti`; labels with a space or ★ are ranges or selections, `ppIsCh`; `ppUnstack` moves covering names apart, the last dropped (`ppLast`) and hand-moved ones first): `ppShown` (filters; with `ppFold` keeps one copy of each
   2-fold pair, lower-numbered residue on the left), `ppColumns` (blocks per chain and element; `ppOrder: 'cross'` orders the
   partner's blocks by the mean row of their partners), `autoPlacePP`, `drawPP` (lines cut at both labels, element bars
-  from the current label positions, headings `__pp0`/`__pp1`, symmetry note `__ppSym`). `cRes(c)` gives a contact's residue
+  from the current label positions, headings `__pp0`/`__pp1`, symmetry note `__ppSym`). Circle (`ppDir` 'c', `drawPPCircle`, called from `drawPP`): names along the radius (`cDeg`; the transform keeps ` rotate(…)` through drags), chords as quadratic curves, element ring and chain ring (`ppRing`, names `__ppc:<ch>`); `S.opt.ppCirc` res (even spacing, side B turned round up the left) | seq (`ppCircChains`: `D.chains` {ch, seg, sse} from newer ShikaMol, else the residues' range; names spread by `pack1D` with leaders from the axis `Rc`; ticks `ppTicks`); positions in `S.posK['pp:c' | 'pp:cs']`.
+  Residue numbers shown can be shifted per chain: `S.numOff` {ch: n} (`numOff`, `rsShow` in `resText`, `anyOff`; field `data-cho` in the chain rows; the draft legend states it; `domainOf` reads domain ranges in these numbers). Keys, hover titles and data keep the file's numbers; ligands and ions are not shifted. `cRes(c)` gives a contact's residue
   keys in every view.
 - Panel buttons: `segify(side)` (end of `panel()`) turns each select with 2–6 short entries into a `.seg` row of buttons
   that sets the hidden select and sends `change` (so handlers stay as they were); `SEG_SHORT()` gives short texts per select
