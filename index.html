@@ -1807,7 +1807,8 @@ function parseDomains() {
   return out;
 }
 let DOMS = [];
-const domainOf = r => DOMS.find(d => (!d.chs || d.chs.has(r.ch)) && d.ranges.some(([a, b]) => r.rs >= a && r.rs <= b));
+// ranges are typed in the numbers shown, so a chain's shift (S.numOff) applies: the same numbering as in the figure
+const domainOf = r => { const n = rsShow(r); return DOMS.find(d => (!d.chs || d.chs.has(r.ch)) && d.ranges.some(([a, b]) => n >= a && n <= b)); };
 function resColor(r) {
   if (ionOf(r)) return S.opt.types.metal.c;
   if (S.opt.resCol === 'ss') return SSC[resSS(r)].c;
@@ -4463,7 +4464,7 @@ function panel() {
   const chHtml = [...byCh.keys()].sort().map(ch => {
     const list = byCh.get(ch).sort((a, b) => a.rs - b.rs);
     return `<div class="chh"><input type="checkbox" data-ch="${esc(ch)}"${hidCh.has(ch) ? '' : ' checked'}><input type="color" data-chc="${esc(ch)}" value="${chainColor(ch)}">
-      Chain ${esc(ch)} <input type="text" data-chn="${esc(ch)}" value="${esc(S.names[ch] || '')}" placeholder="${L('表示名', 'Label')}" title="${L('凡例と「Chain を付ける」で使う名前（例：S^A ではなく SA など）', 'Name used in the legend and chain tags')}"> <input type="number" data-cho="${esc(ch)}" value="${numOff(ch) || ''}" placeholder="±0" step="1" style="width:4.6em" title="${L('残基番号をずらす数（例：コンストラクトの 1 番が全長の 121 番なら +120）。図・一覧・説明文の番号が変わり、構造ファイルの番号はマウスを重ねたときの表示に残ります', 'Shift of the residue numbers (e.g. +120 when residue 1 of the construct is 121 of the full-length protein). Changes the numbers in the figure, lists and texts; the file numbers stay in the hover titles')}"></div>
+      Chain ${esc(ch)} <input type="text" data-chn="${esc(ch)}" value="${esc(S.names[ch] || '')}" placeholder="${L('表示名', 'Label')}" title="${L('凡例と「Chain を付ける」で使う名前（例：S^A ではなく SA など）', 'Name used in the legend and chain tags')}"> <input type="number" data-cho="${esc(ch)}" value="${numOff(ch) || ''}" placeholder="±0" step="1" style="width:5.8em" title="${L('残基番号をずらす数（例：コンストラクトの 1 番が全長の 121 番なら +120）。図・一覧・説明文の番号が変わり、構造ファイルの番号はマウスを重ねたときの表示に残ります', 'Shift of the residue numbers (e.g. +120 when residue 1 of the construct is 121 of the full-length protein). Changes the numbers in the figure, lists and texts; the file numbers stay in the hover titles')}"></div>
       <div class="rl">${list.map(r => { const ts = per.get(r.key) || new Set(), onlyC = ts.size === 1 && ts.has('cont');
         return `<label title="${esc([...ts].map(t => L(TYPES[t].ja, TYPES[t].en)).join(', '))}"><input type="checkbox" data-res="${esc(r.key)}"${hid.has(r.key) ? '' : ' checked'}>${esc(resText(r))}${onlyC ? '<span class="n">*</span>' : ''}</label>`; }).join('')}</div>`;
   }).join('');
@@ -4565,7 +4566,7 @@ ${o.ang0 ? `    <div class="r small">${L(`以前の設定「0° の基準をず�
     <div class="r"><span class="l">${L('Chain の表記', 'Chain shown')}</span><select id="oTag"><option value="none"${o.chainTag === 'none' ? ' selected' : ''}>${L('Chain なし', 'No chain')}</option><option value="sup"${o.chainTag === 'sup' ? ' selected' : ''}>${L('Chain を右肩に', 'Chain as superscript')}</option><option value="paren"${o.chainTag === 'paren' ? ' selected' : ''}>${L('Chain を括弧で', 'Chain in brackets')}</option></select></div>
     ${isDp() || isAx() || isLad() || (isLig() && o.resDraw === 'struct') ? '' : `<div class="r"><span class="l">${L('形', 'Style')}</span><select id="oSty"><option value="box"${o.style === 'box' ? ' selected' : ''}>${L('Chain の色の枠', 'Box in chain colour')}</option><option value="fill"${o.style === 'fill' ? ' selected' : ''}>${L('Chain の色の塗り（枠線なし）', 'Tint in chain colour, no outline')}</option><option value="text"${o.style === 'text' ? ' selected' : ''}>${L('Chain の色の文字', 'Text in chain colour')}</option></select>${isPP() ? `<label title="${L('列ごとに、いちばん長い名前に合わせて枠の幅をそろえます（列の縁と二次構造の帯がまっすぐ並びます）', 'Every name box of a column gets the width of the widest, so the column edges and the element bars line up')}"><input type="checkbox" id="oPpEven"${o.ppEven !== false ? ' checked' : ''}> ${L('幅をそろえる', 'Even widths')}</label>` : ''}
     </div>`}`) + (isDp() || isAx() ? `<details${o.resCol === 'domain' ? ' open' : ''}><summary>${L('ドメイン', 'Domains')}</summary>
-    <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。例：', 'One per line: "name: chain ranges colour"; chain and colour are optional. Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
+    <div class="small">${L('1 行に 1 つ。「名前: Chain 範囲 色」の形で、Chain と色は省略できます。', 'One per line: "name: chain ranges colour"; chain and colour are optional. ')}${anyOff() ? L('範囲は番号をずらした後の番号で書きます。', 'Ranges use the shifted numbers. ') : ''}${L('例：', 'Example:')}<br><code>Palm: A 1000-1080, 1150-1170 #0072B2</code><br><code>Thumb: A 1081-1149</code></div>
     <textarea id="oDom" rows="5" style="width:100%;font:12px monospace" placeholder="Palm: A 1000-1080">${esc(o.domains || '')}</textarea>
     <div class="small">${(() => { const d = parseDomains(); return d.length ? d.map(x => `<span style="background:${x.c};color:${readable(x.c) === x.c ? '#fff' : '#111'};font-weight:bold;padding:0 5px;border-radius:3px">${esc(x.name)}</span>`).join(' ') : L('（未設定）', '(none)'); })()}</div>
   </details>` : '') + sec(`${L('残基', 'Residues')} <span class="small">${D.res.length}</span>`, `
