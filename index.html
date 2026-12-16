@@ -3565,6 +3565,7 @@ function drawPP() {
   const o = S.opt, R = resByKey(), cs = ppShown(), cols = ppColumns(cs);
   G.ppW = null;
   if (o.ppEven !== false) G.ppW = cols.map(bs => Math.max(0, ...bs.flatMap(b => b.res).map(r => labelSize(r)[0])));
+  if (o.ppDir === 'c') return drawPPCircle(cs, R, cols);
   const X = ppX(), h = ppRowH();
   autoPlacePP(cols, true);
   ppUnstack(cols.flatMap(bs => bs.flatMap(b => b.res.map(r => r.key))), R);
@@ -3681,6 +3682,221 @@ function drawPP() {
     const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
   }
   legends(cs, R, shownRes, ppH() ? [right + 40, ppY()[0]] : [X[1] + 90, top + h]);
+}
+
+/* ---------- the interface as a circle ----------
+   As in circle plots of cross-links: residue names round a circle, the interactions as chords inside it, the
+   secondary-structure elements on a ring outside the names and the chains on a ring outside that.
+   S.opt.ppCirc 'res': only the interface residues, evenly spaced (side A down the right, side B down the left, so the
+   chords run across like the two columns); 'seq': each chain round the circle along its whole modelled sequence
+   (D.chains from newer ShikaMol, else the range of the residues in the data), names spread out with leader lines. */
+const ppCircSeq = () => S.opt.ppCirc === 'seq';
+const cU = t => [Math.sin(t), -Math.cos(t)];               // angle clockwise from the top → unit vector (page y down)
+const cP = (R, t) => [R * Math.sin(t), -R * Math.cos(t)];
+const cDeg = t => { let d = t * 180 / Math.PI - 90; d = ((d % 360) + 360) % 360; return d > 90 && d < 270 ? d - 180 : d; };
+// the chains round the circle along the sequence: [{ch, a, b, seg, sse}] (residue numbers), side A's chains first
+function ppCircChains(cs) {
+  const R = resByKey(), sideOf = new Map(), order = [];
+  for (const s of [0, 1]) for (const c of cs) { const r = R.get(s ? c.b : c.a); if (r && !sideOf.has(r.ch)) { sideOf.set(r.ch, s); order.push(r.ch); } }
+  const given = new Map((D.chains || []).map(w => [w.ch, w]));
+  return order.map(ch => {
+    const w = given.get(ch);
+    if (w && w.seg.length) return {ch, a: w.seg[0][0], b: w.seg[w.seg.length - 1][1], seg: w.seg, sse: w.sse, full: true};
+    // older data: only the residues ShikaMol sent; elements from their names
+    const rs = D.res.filter(r => r.ch === ch).sort(resOrder), sse = [];
+    for (const r of rs) { const e = ppSse(r); if (!e) continue; const l = sse[sse.length - 1]; if (l && l[0] === e) l[2] = r.rs; else sse.push([e, r.rs, r.rs]); }
+    return {ch, a: rs.length ? rs[0].rs : 0, b: rs.length ? rs[rs.length - 1].rs : 1, seg: null, sse, full: false};
+  });
+}
+function drawPPCircle(cs, R, cols) {
+  const o = S.opt, h = ppRowH(), seq = ppCircSeq(), sc = o.ppGap || 1, TAU = 2 * Math.PI;
+  const shownRes = cols.flatMap(bs => bs.flatMap(b => b.res.map(r => r.key)));
+  const ang = new Map(), at = new Map();                    // at: the true place on the sequence (seq), ang: where the name stands
+  const arcs = [], bands = [];                              // element arcs [t0, t1, sse, ch], chain bands [t0, t1, ch, chainInfo]
+  let R0;
+  if (!seq) {
+    // even spacing: side A clockwise down the right, side B (its order turned round) back up the left
+    const items = [], gEl = h * 0.5, gCh = h * 1.5, gSide = h * 3;
+    const B = cols[1].slice().reverse().map(b => ({...b, res: b.res.slice().reverse(), rev: true}));
+    [cols[0], B].forEach((blocks, s) => {
+      items.push({gap: gSide});
+      let prev = null;
+      for (const b of blocks) {
+        if (prev) items.push({gap: prev.ch !== b.ch ? gCh : gEl});
+        for (const r of b.res) items.push({r, b, len: labelSize(r)[1] + 3});
+        prev = b;
+      }
+    });
+    const L = items.reduce((t, x) => t + (x.gap || x.len), 0) || 1;
+    R0 = Math.max(70, L / TAU) * sc;
+    let u = -gSide / 2;                                     // the first side gap is centred on the top
+    for (const x of items) {
+      if (x.gap) { u += x.gap; continue; }
+      const t0 = u / L * TAU, t1 = (u + x.len) / L * TAU; u += x.len;
+      ang.set(x.r.key, (t0 + t1) / 2); x.t0 = t0; x.t1 = t1;
+    }
+    // element arcs and chain bands from runs of the items
+    let cur = null, chb = null;
+    for (const x of items) {
+      if (x.gap) { cur = null; if (x.gap >= gCh) chb = null; continue; }
+      if (x.b.sse) { if (cur && cur.b === x.b) cur.t1 = x.t1; else arcs.push(cur = {t0: x.t0, t1: x.t1, sse: x.b.sse, ch: x.b.ch, b: x.b, rev: !!x.b.rev}); }
+      else cur = null;
+      if (chb && chb.ch === x.b.ch) chb.t1 = x.t1; else bands.push(chb = {t0: x.t0, t1: x.t1, ch: x.b.ch});
+    }
+  } else {
+    const chs = ppCircChains(cs), len = c => Math.max(1, c.b - c.a + 1), tot = chs.reduce((t, c) => t + len(c), 0) || 1;
+    const gap = tot * 0.03, L = tot + gap * chs.length;
+    // big enough that each chain's names fit near its own stretch of the circle (a little over it is allowed: else a chain
+    // holding most of the interface makes the circle very large; with none they were pushed far onto the next chains)
+    const n = shownRes.length, nOf = ch => shownRes.filter(k => R.get(k).ch === ch).length;
+    R0 = Math.max(150, n * (h + 2) / (TAU * 0.75), ...chs.map(c => nOf(c.ch) * (h + 2) / (1.3 * TAU * len(c) / L))) * sc;
+    let u = gap / 2;
+    const pos = new Map();
+    for (const c of chs) {
+      const u0 = u, t = rs => (u0 + (rs - c.a + 0.5)) / L * TAU;
+      pos.set(c.ch, t);
+      bands.push({t0: u / L * TAU, t1: (u + len(c)) / L * TAU, ch: c.ch, c, tOf: t});
+      for (const [e, a, b] of c.sse) arcs.push({t0: t(a) - 0.5 / L * TAU, t1: t(b) + 0.5 / L * TAU, sse: e, ch: c.ch});
+      u += len(c) + gap;
+    }
+    for (const k of shownRes) { const r = R.get(k), f = pos.get(r.ch); if (f) at.set(k, f(r.rs)); }
+    // names in angle order, spread so neighbours do not overlap (one name height apart along the circle)
+    const its = shownRes.filter(k => at.has(k)).map(k => ({k, ideal: at.get(k) * R0, size: labelSize(R.get(k))[1] + 2})).sort((a, b) => a.ideal - b.ideal);
+    its.forEach(it => { it.lo = 0; it.hi = TAU * R0; });
+    pack1D(its);
+    its.forEach(it => ang.set(it.k, it.at / R0));
+  }
+  const Rc = seq ? R0 - 26 : R0;                            // where the chords end
+  const maxW = Math.max(20, ...shownRes.map(k => labelSize(R.get(k))[0]));
+  const Rs = R0 + maxW + 8, bw = 8, sseOn = !!o.ppSse;
+  const Rk = (sseOn ? Rs + bw + o.font + 8 : Rs), kw = 12, ringOn = o.ppRing !== false;
+  const Rout = ringOn ? Rk + kw + o.font + 10 : sseOn ? Rs + bw + o.font + 6 : R0 + maxW;
+  G.ppCirc = {ang, R0, Rout};
+  // names stand along the radius, reading outwards on the right and inwards on the left
+  for (const k of shownRes) if (!S.pos[k] && ang.has(k)) { const t = ang.get(k), w = labelSize(R.get(k))[0]; S.pos[k] = cP(R0 + w / 2, t); }
+  const gRings = el('g', {id: 'rings'}, root), gLines = el('g', {id: 'interactions'}, root), gLead = el('g', {id: 'leaders'}, root);
+  const gSse = el('g', {id: 'elements'}, root), gLab = el('g', {id: 'residues'}, root);
+  // the inner end of a name (where a chord or leader meets it), following the name when it is dragged
+  const inner = k => { const t = ang.get(k), w = labelSize(R.get(k))[0], p = S.pos[k], v = cU(t); return [p[0] - v[0] * (w / 2 + 2), p[1] - v[1] * (w / 2 + 2)]; };
+  const endOf = k => seq ? cP(Rc, at.get(k)) : inner(k);
+  // the sequence axis (seq): a thin arc per chain, unmodelled stretches dashed
+  const arcPath = (Ra, t0, t1) => { const a = cP(Ra, t0), b = cP(Ra, t1); return `M${a[0].toFixed(1)},${a[1].toFixed(1)} A${Ra.toFixed(1)},${Ra.toFixed(1)} 0 ${t1 - t0 > Math.PI ? 1 : 0} 1 ${b[0].toFixed(1)},${b[1].toFixed(1)}`; };
+  const sector = (r0, r1, t0, t1) => { const a = cP(r1, t0), b = cP(r1, t1), c = cP(r0, t1), d = cP(r0, t0), f = t1 - t0 > Math.PI ? 1 : 0, n = v => v.toFixed(1);
+    return `M${n(a[0])},${n(a[1])} A${n(r1)},${n(r1)} 0 ${f} 1 ${n(b[0])},${n(b[1])} L${n(c[0])},${n(c[1])} A${n(r0)},${n(r0)} 0 ${f} 0 ${n(d[0])},${n(d[1])} Z`; };
+  if (seq) for (const bd of bands) {
+    const g = el('g', {class: 'axis'}, gRings), c = bd.c;
+    if (c.seg) {
+      el('path', {d: arcPath(Rc, bd.t0, bd.t1), fill: 'none', stroke: '#9ca3af', 'stroke-width': 1, 'stroke-dasharray': '3 3'}, g);
+      for (const [a, b] of c.seg) el('path', {d: arcPath(Rc, bd.tOf(a) - 0.5 * (bd.t1 - bd.t0) / (c.b - c.a + 1), bd.tOf(b) + 0.5 * (bd.t1 - bd.t0) / (c.b - c.a + 1)), fill: 'none', stroke: '#6b7280', 'stroke-width': 1.6}, g);
+    } else el('path', {d: arcPath(Rc, bd.t0, bd.t1), fill: 'none', stroke: '#6b7280', 'stroke-width': 1.6}, g);
+  }
+  // chords: one per residue pair and type, bowed towards the centre; several types side by side
+  const groups = new Map();
+  for (const c of cs) {
+    const k = c.a + '#' + c.b; if (!groups.has(k)) groups.set(k, new Map());
+    const m = groups.get(k); if (!m.has(c.t)) m.set(c.t, []); m.get(c.t).push(c);
+  }
+  for (const [k, m] of groups) {
+    const [ka, kb] = k.split('#'), ra = R.get(ka), rb = R.get(kb);
+    if (!ang.has(ka) || !ang.has(kb)) continue;
+    const types = [...m.keys()].sort((a, b) => TORDER.indexOf(a) - TORDER.indexOf(b));
+    types.forEach((t, i) => {
+      const ty = o.types[t], off = (i - (types.length - 1) / 2) * 3.2, list = m.get(t).sort((x, y) => x.d - y.d);
+      const geo = () => {
+        const p = endOf(ka), q = endOf(kb), dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1, ox = -dy / l * off, oy = dx / l * off;
+        const P = [p[0] + ox, p[1] + oy], Q = [q[0] + ox, q[1] + oy], k2 = 0.25 + 0.35 * Math.min(1, l / (2 * Rc));
+        const C = [(P[0] + Q[0]) / 2 * k2 + ox, (P[1] + Q[1]) / 2 * k2 + oy];
+        const M = [0.25 * P[0] + 0.5 * C[0] + 0.25 * Q[0], 0.25 * P[1] + 0.5 * C[1] + 0.25 * Q[1]], T = [(Q[0] - P[0]) / 4, (Q[1] - P[1]) / 4];
+        return {d: `M${P[0].toFixed(1)},${P[1].toFixed(1)} Q${C[0].toFixed(1)},${C[1].toFixed(1)} ${Q[0].toFixed(1)},${Q[1].toFixed(1)}`, M, e: [M[0] - T[0], M[1] - T[1], M[0] + T[0], M[1] + T[1]]};
+      };
+      const q0 = geo(), parent = typeGroup(gLines, t);
+      const ln = el('path', {d: q0.d, fill: 'none', stroke: ty.c, 'stroke-width': ty.w, 'stroke-dasharray': DASH[ty.dash], 'stroke-linecap': 'round'}, parent);
+      el('title', {}, ln, `${ra.ch}:${ra.rn}${ra.rs}${ra.ic} – ${rb.ch}:${rb.rn}${rb.rs}${rb.ic}\n` +
+        list.map(c => `${L(TYPES[t].ja, TYPES[t].en)}${c.sub ? ' (' + subL(c.sub) + ')' : ''}  ${c.aa}–${c.ba}  ${c.d.toFixed(2)} Å${c.w ? ' via ' + c.w : ''}`).join('\n'));
+      const dot = t === 'water' && o.wdot ? el('circle', {cx: q0.M[0], cy: q0.M[1], r: 2.8, fill: '#111'}, parent) : null;
+      const dl = distLabel(parent, q0.e, list, ty.c, t);
+      if (seq) return;                                      // the chord ends on the sequence axis and does not follow names
+      const upd = () => { const q = geo(); ln.setAttribute('d', q.d); if (dot) { dot.setAttribute('cx', q.M[0]); dot.setAttribute('cy', q.M[1]); } if (dl) dl(q.e); };
+      for (const q of [ka, kb]) { if (!lineIndex.has(q)) lineIndex.set(q, []); lineIndex.get(q).push(upd); }
+    });
+  }
+  // leaders (seq): from the residue's place on the axis to its name
+  if (seq) for (const k of shownRes) {
+    if (!at.has(k)) continue;
+    const a = cP(Rc, at.get(k)), b0 = cP(Rc + 6, at.get(k));
+    el('circle', {cx: a[0], cy: a[1], r: 2, fill: labCol(R.get(k))}, gLead);
+    const ln = el('polyline', {fill: 'none', stroke: '#9ca3af', 'stroke-width': 0.8}, gLead);
+    const upd = () => { const c = inner(k); ln.setAttribute('points', `${a[0].toFixed(1)},${a[1].toFixed(1)} ${b0[0].toFixed(1)},${b0[1].toFixed(1)} ${c[0].toFixed(1)},${c[1].toFixed(1)}`); };
+    upd(); if (!lineIndex.has(k)) lineIndex.set(k, []); lineIndex.get(k).push(upd);
+  }
+  // residue names, turned along the radius
+  for (const k of shownRes) {
+    if (!ang.has(k)) continue;
+    const r = R.get(k), [x, y] = S.pos[k], sz = labelSize(r), col = labCol(r);
+    const g = el('g', {transform: `translate(${x.toFixed(1)},${y.toFixed(1)}) rotate(${cDeg(ang.get(k)).toFixed(2)})`, 'data-drag': k}, gLab);
+    if (boxed()) el('rect', {x: -sz[0] / 2, y: -sz[1] / 2, width: sz[0], height: sz[1], rx: 4, fill: tint(col, 0.72), stroke: o.style === 'fill' ? 'none' : col, 'stroke-width': 1.2}, g);
+    const t = el('text', {x: 0, y: o.font * 0.36, 'font-size': o.font, 'text-anchor': 'middle', fill: boxed() ? '#111827' : readable(col), 'font-weight': boxed() ? '' : 'bold'}, g, resText(r));
+    tags(t, r, o.font);
+    el('title', {}, g, `${r.ch}:${r.rn}${r.rs}${r.ic}${r.sse ? ' · ' + SSE_GREEK[r.sse[0]] + r.sse.slice(1) : ''}${r.bsa ? ` · ${L('埋没', 'buried')} ${r.bsa} Å²` : ''} — ${L('ドラッグで移動', 'drag to move')}`);
+  }
+  // the element ring: helices as rounded bands, strands as arrows (clockwise along the sequence, or against it on side B
+  // of the even spacing, where the sequence runs back up the left)
+  if (sseOn) for (const a of arcs) {
+    const c = SSC[a.sse[0]].c, g = el('g', {class: 'sse'}, gSse), nm = SSE_GREEK[a.sse[0]] + a.sse.slice(1);
+    if (a.sse[0] === 'H') el('path', {d: sector(Rs, Rs + bw, a.t0, a.t1), fill: c, stroke: '#4b5563', 'stroke-width': 0.8, 'stroke-linejoin': 'round'}, g);
+    else {
+      // an arrow along the arc: the head is a few pixels long, so its angle depends on the radius
+      const hd = Math.min(9 / Rs, (a.t1 - a.t0) / 2), rev = a.rev, tip = rev ? a.t0 : a.t1, base = rev ? a.t0 + hd : a.t1 - hd;
+      const s0 = rev ? a.t1 : a.t0, n = v => v.toFixed(1), P = (r, t) => cP(r, t).map(n).join(',');
+      const sw = rev ? 0 : 1, f = Math.abs(base - s0) > Math.PI ? 1 : 0;
+      el('path', {d: `M${P(Rs, s0)} A${n(Rs)},${n(Rs)} 0 ${f} ${sw} ${P(Rs, base)} L${P(Rs - 3, base)} L${P(Rs + bw / 2, tip)} L${P(Rs + bw + 3, base)} L${P(Rs + bw, base)} A${n(Rs + bw)},${n(Rs + bw)} 0 ${f} ${1 - sw} ${P(Rs + bw, s0)} Z`,
+        fill: c, stroke: '#4b5563', 'stroke-width': 0.8, 'stroke-linejoin': 'round'}, g);
+    }
+    const tm = (a.t0 + a.t1) / 2, p = cP(Rs + bw + o.font * 0.5 + 3, tm);
+    if ((a.t1 - a.t0) * (Rs + bw) >= measure(nm, o.font - 1) * 0.6 || o.ppSseAll)
+      el('text', {x: p[0], y: p[1] + (o.font - 1) * 0.35, 'font-size': o.font - 1, 'text-anchor': 'middle', fill: '#374151', 'font-style': 'italic'}, g, nm);
+    el('title', {}, g, `${chainName(a.ch)} ${nm}（${L(SSC[a.sse[0]].ja, SSC[a.sse[0]].en)}）`);
+  }
+  // the chain ring, with the chain names outside it (draggable)
+  if (ringOn) for (const bd of bands) {
+    const col = chainColor(bd.ch), g = el('g', {class: 'chain-band'}, gRings);
+    el('path', {d: sector(Rk, Rk + kw, bd.t0, bd.t1), fill: col, stroke: '#374151', 'stroke-width': 0.6}, g);
+    el('title', {}, g, chainName(bd.ch) + (bd.c ? ` ${bd.c.a}–${bd.c.b}` : ''));
+    // sequence numbers along the band (seq): a round step giving about one tick per 40 px
+    if (bd.c && o.ppTicks !== false) {
+      const n = bd.c.b - bd.c.a + 1, px = (bd.t1 - bd.t0) * (Rk + kw), raw = n / Math.max(1, px / 45);
+      const step = [10, 20, 25, 50, 100, 200, 250, 500, 1000].find(s => s >= raw) || 1000;
+      for (let v = Math.ceil(bd.c.a / step) * step; v <= bd.c.b; v += step) {
+        const t = bd.tOf(v), a = cP(Rk + kw, t), b = cP(Rk + kw + 4, t), q = cP(Rk + kw + 6 + o.font * 0.9, t);
+        el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#374151', 'stroke-width': 0.8}, g);
+        el('text', {x: q[0], y: q[1] + o.font * 0.3, 'font-size': o.font - 3, 'text-anchor': 'middle', fill: '#6b7280'}, g, String(v));
+      }
+    }
+  }
+  if (ringOn) {
+    // one name per chain, on its longest band
+    const best = new Map(); for (const bd of bands) { const b = best.get(bd.ch); if (!b || bd.t1 - bd.t0 > b.t1 - b.t0) best.set(bd.ch, bd); }
+    for (const [ch, bd] of best) {
+      const k = '__ppc:' + ch, tm = (bd.t0 + bd.t1) / 2, lab = chainName(ch), w = measure(lab, o.font + 1, true);
+      const rr = Rk + kw + (bd.c && o.ppTicks !== false ? o.font * 1.9 + 8 : 6), v = cU(tm);
+      if (!S.pos[k]) S.pos[k] = [v[0] * (rr + Math.abs(v[0]) * w / 2 + Math.abs(v[1]) * o.font * 0.6), v[1] * (rr + Math.abs(v[0]) * w / 2 + Math.abs(v[1]) * o.font * 0.6) + o.font * 0.36];
+      const g = el('g', {class: 'chain-name', transform: `translate(${S.pos[k][0].toFixed(1)},${S.pos[k][1].toFixed(1)})`, 'data-drag': k}, root);
+      el('text', {x: 0, y: 0, 'font-size': o.font + 1, 'font-weight': 'bold', 'text-anchor': 'middle', fill: readable(chainColor(ch))}, g, lab);
+      const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
+    }
+  }
+  if (seq && !ppCircChains(cs).every(c => c.full)) G.ppCirc.partial = true;
+  // the symmetry note, under the circle
+  if (o.ppSym && D.pp.sym) {
+    const Rb = Rout + (ringOn && seq ? o.font * 2 : 0) + h;
+    if (!S.pos.__ppSym) S.pos.__ppSym = [-Rb, Rb];
+    const g = el('g', {id: 'symmetry-note', transform: `translate(${S.pos.__ppSym})`, 'data-drag': '__ppSym'}, root);
+    el('text', {x: 0, y: 0, 'font-size': o.font - 1, fill: '#374151'}, g, D.pp.sym.replace(/（/g, ' (').replace(/）/g, ')'));
+    if (D.pp.sym2 && o.ppFold) el('text', {x: 0, y: o.font + 3, 'font-size': o.font - 1, fill: '#6b7280'}, g,
+      o.legendEn ? 'Two-fold interface: each residue pair is shown once' : '2 回軸の界面：同じ残基の組は 1 回だけ表示');
+    const bb = g.getBBox(); el('rect', {x: bb.x - 4, y: bb.y - 3, width: bb.width + 8, height: bb.height + 6, fill: 'transparent'}, g).parentNode.insertBefore(g.lastChild, g.firstChild);
+  }
+  legends(cs, R, shownRes, [Rout + (seq ? o.font * 2 : 0) + 40, -Rout * 0.6]);
 }
 
 /* ---------- dragging labels and legends ---------- */
@@ -4272,8 +4488,11 @@ function panel() {
 `;
   const figTab = (isLig() ? '' : isPP() ? sec(L('界面の図', 'Interface'), `${D.na ? kindSel() : ''}
     <div class="r"><span class="l">${L('相手側の並び', 'Partner order')}</span><select id="oPpOrder"><option value="cross"${o.ppOrder === 'cross' ? ' selected' : ''}>${L('線の交差が少ない順', 'Fewest crossings')}</option><option value="seq"${o.ppOrder === 'seq' ? ' selected' : ''}>${L('配列の順', 'Sequence order')}</option></select></div>
-    <div class="r"><span class="l">${L('向き', 'Direction')}</span><select id="oPpDir"><option value="v"${o.ppDir !== 'h' ? ' selected' : ''}>${L('縦（左右の列）', 'Vertical (two columns)')}</option><option value="h"${o.ppDir === 'h' ? ' selected' : ''}>${L('横（上下の段）', 'Horizontal (two rows)')}</option></select></div>
-    <div class="r"><span class="l">${o.ppDir === 'h' ? L('段の間隔', 'Row gap') : L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
+    <div class="r"><span class="l">${L('向き', 'Direction')}</span><select id="oPpDir"><option value="v"${o.ppDir !== 'h' ? ' selected' : ''}>${L('縦（左右の列）', 'Vertical (two columns)')}</option><option value="h"${o.ppDir === 'h' ? ' selected' : ''}>${L('横（上下の段）', 'Horizontal (two rows)')}</option><option value="c"${o.ppDir === 'c' ? ' selected' : ''}>${L('円', 'Circle')}</option></select></div>
+    ${o.ppDir === 'c' ? `<div class="r" title="${L('「界面だけ」は界面の残基を等間隔に並べます（片側が右、相手側が左）。「全長」は各 Chain をモデルのある全長で円周に置き、残基の位置に印をつけて名前を引き出し線で結びます', '"Interface" spaces the interface residues evenly (one side on the right, the partner on the left). "Whole chain" puts each chain round the circle along its whole modelled length, marks the residues there and joins their names with leader lines')}"><span class="l">${L('円周', 'Round the circle')}</span><select id="oPpCirc"><option value="res"${o.ppCirc !== 'seq' ? ' selected' : ''}>${L('界面の残基だけ', 'Interface residues')}</option><option value="seq"${o.ppCirc === 'seq' ? ' selected' : ''}>${L('配列の全長', 'Whole chains')}</option></select></div>
+    <div class="r"><label><input type="checkbox" id="oPpRing"${o.ppRing !== false ? ' checked' : ''}> ${L('Chain の帯', 'Chain ring')}</label>${o.ppCirc === 'seq' ? `<label><input type="checkbox" id="oPpTicks"${o.ppTicks !== false ? ' checked' : ''}> ${L('残基番号の目盛り', 'Residue-number ticks')}</label>` : ''}</div>
+    ${o.ppCirc === 'seq' && !(D.chains && D.chains.length) ? `<div class="small">${L('このデータには Chain の全長が入っていないため、データにある残基の範囲で描いています（新しい ShikaMol で解析し直すと全長になります）', 'These data carry no whole-chain lengths, so the circle spans the residues in the data (analyse again with a newer ShikaMol for whole chains)')}</div>` : ''}` : ''}
+    <div class="r"><span class="l">${o.ppDir === 'c' ? L('円の大きさ', 'Circle size') : o.ppDir === 'h' ? L('段の間隔', 'Row gap') : L('列の間隔', 'Column gap')}</span><input type="range" id="oPpGap" min="0.4" max="2.5" step="0.05" value="${o.ppGap || 1}" style="flex:1"></div>
     ${D.pp.sym2 ? `<div class="r"><label title="${L('2 回軸の界面では、同じ残基の組が向きを変えて 2 回出ます（どちらも実在する接触）。図では 1 回ずつにまとめられます', 'Across a 2-fold axis each residue pair appears twice, turned round (both are real contacts); the figure can show each once')}"><input type="checkbox" id="oPpFold"${o.ppFold ? ' checked' : ''}> ${L('2 回軸の組を 1 回だけ表示', 'Show 2-fold pairs once')}</label></div>` : ''}
     ${D.pp.sym ? `<div class="r"><label><input type="checkbox" id="oPpSym"${o.ppSym ? ' checked' : ''}> ${L('対称操作の注記を図に入れる', 'Symmetry note in the figure')}</label></div>` : ''}
     <div class="small">${L('残基は各列で配列の順に並び、二次構造要素（ヘリックス α、ストランド β、番号は Chain の N 末端から）ごとにまとまります。「交差が少ない順」は相手側の要素の順番だけを入れ替えます（要素の中は配列の順）。残基が多くて縦に長すぎるときは「横」にすると、上下 2 段に左から並べます（縦と横の配置は別々に覚えます）。', 'Residues run in sequence order down each column, gathered by secondary-structure element (helix α, strand β, numbered from the chain\'s N-terminus). "Fewest crossings" only reorders the partner\'s elements (each stays in sequence order). When the columns get too long, "Horizontal" lays the two sides out as rows, left to right (each direction keeps its own positions).')}</div>
@@ -4415,7 +4634,8 @@ const SEG_SHORT = () => ({
   oLigNames: {none: L('なし', 'None'), contact: L('相互作用', 'Interacting'), all: L('すべて', 'All')},
   oResDraw: {label: L('名前', 'Names'), struct: L('構造式', 'Structure')},
   oPpOrder: {cross: L('交差が少ない順', 'Fewest crossings'), seq: L('配列の順', 'Sequence')},
-  oPpDir: {v: L('縦', 'Vertical'), h: L('横', 'Horizontal')},
+  oPpDir: {v: L('縦', 'Vertical'), h: L('横', 'Horizontal'), c: L('円', 'Circle')},
+  oPpCirc: {res: L('界面だけ', 'Interface'), seq: L('全長', 'Whole chains')},
 });
 function segify(box) {
   const SH = SEG_SHORT();
@@ -4537,7 +4757,14 @@ $('#side').addEventListener('change', e => {
     case 'oLigResLab': o.ligResLab = t.checked; return redraw();
     case 'oPpOrder': o.ppOrder = t.value; relayout(); return redraw();
     // each direction keeps its own positions, so names moved by hand in one are found again on switching back
-    case 'oPpDir': { S.posK['pp:' + (o.ppDir || 'v')] = S.pos; o.ppDir = t.value; S.pos = S.posK['pp:' + o.ppDir] || {}; S.posK.pp = S.pos; panel(); return redraw(); }
+    case 'oPpDir': case 'oPpCirc': {
+      // each direction (and each way round the circle) keeps its own positions, so names moved by hand are found again
+      const pk = () => 'pp:' + (o.ppDir || 'v') + (o.ppDir === 'c' && o.ppCirc === 'seq' ? 's' : '');
+      S.posK[pk()] = S.pos; if (t.id === 'oPpDir') o.ppDir = t.value; else o.ppCirc = t.value;
+      S.pos = S.posK[pk()] || {}; S.posK.pp = S.pos; panel(); return redraw();
+    }
+    case 'oPpRing': o.ppRing = t.checked; return redraw();
+    case 'oPpTicks': o.ppTicks = t.checked; relayout(); return redraw();
     case 'oPpSse': o.ppSse = t.checked; return redraw();
     case 'oPpGap': o.ppGap = +t.value; return saveLayout();
     case 'oPpFold': o.ppFold = t.checked; relayout(); return redraw();
@@ -4801,7 +5028,13 @@ function draftText(en, short = infoShort()) {
   const k = infoCounts(), a = D.ana, o = S.opt, types = TORDER.filter(t => k.lines[t]), Lx = (ja, e) => en ? e : ja;
   const struct = /^[0-9][A-Za-z0-9]{3}$/.test(D.name) ? `PDB ${D.name.toUpperCase()}` : D.name, prot = proteinOf(k.cs, en), part = partnerOf(en);
   const z0 = axOff() ? ` ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '';
-  const view = isLig() || isPP() ? '' : isAx() && short
+  const view = isPP() && S.opt.ppDir === 'c'
+    ? (ppCircSeq()
+      ? Lx(`各 Chain を${D.chains && D.chains.length ? 'モデルのある全長' : '図にある残基の範囲'}で円周に置き、界面の残基の位置から名前へ引き出し線を引いた。相互作用は円の内側の弧で結んだ。${S.opt.ppSse ? '名前の外側の帯は二次構造要素、' : ''}${S.opt.ppRing !== false ? '最も外側の帯は Chain を示す。' : ''}`,
+        ` Each chain is placed round the circle along its ${D.chains && D.chains.length ? 'whole modelled sequence' : 'residues in the figure'}, with leader lines from each interface residue to its name; interactions are drawn as arcs inside the circle.${S.opt.ppSse ? ' The band outside the names shows secondary-structure elements' + (S.opt.ppRing !== false ? ', and the outermost band the chains.' : '.') : S.opt.ppRing !== false ? ' The outermost band shows the chains.' : ''}`)
+      : Lx(`界面の残基を円周に等間隔に並べ（片側を右、相手側を左に、それぞれ配列の順）、相互作用を円の内側の弧で結んだ。${S.opt.ppSse ? '名前の外側の帯は二次構造要素、' : ''}${S.opt.ppRing !== false ? '最も外側の帯は Chain を示す。' : ''}`,
+        ` Interface residues are spaced evenly round a circle (one side on the right, the partner on the left, each in sequence order) and interactions are drawn as arcs inside it.${S.opt.ppSse ? ' The band outside the names shows secondary-structure elements' + (S.opt.ppRing !== false ? ', and the outermost band the chains.' : '.') : S.opt.ppRing !== false ? ' The outermost band shows the chains.' : ''}`))
+    : isLig() || isPP() ? '' : isAx() && short
     ? Lx(`残基はらせん軸のまわりの角度で置いた（0° は +1 の塩基対の副溝側${z0}）。`, ` Residues are placed by their angle around the helix axis (0°, minor-groove side of base pair +1${z0}).`)
     : isAx()
     ? Lx('残基は、核酸に接する原子の平均位置の、らせん軸のまわりの角度と軸からの距離で置いた（0° は +1 の塩基対の副溝側' + (axOff() ? `から ${axOff() > 0 ? '+' : '−'}${Math.abs(axOff())}°` : '') + '）。', ' Residues are placed at the angle around the helix axis and the distance from it of the mean position of their atoms in contact with the nucleic acid (0°, minor-groove side of base pair +1' + (axOff() ? ` ${axOff() > 0 ? '+' : '−'} ${Math.abs(axOff())}°` : '') + ').')
