@@ -996,6 +996,12 @@ const ION_Q = {LI: 1, NA: 1, K: 1, RB: 1, CS: 1, AG: 1, CU1: 1, MG: 2, CA: 2, SR
   FE: 3, MN3: 3, AL: 3, GA: 3, LA: 3, GD: 3, TB: 3, YB: 3, LU: 3, EU: 3, SM: 3, CE: 3, PR: 3};
 const ionOf = r => r && (r.ion || (r.kind === 'lig' && ION_Q[r.rn] ? r.rn.replace(/\d+$/, '') : ''));
 const SUP = {1: '⁺', 2: '²⁺', 3: '³⁺'};
+/* Residue numbers shifted per chain (S.numOff), for a model numbered from its construct while the paper uses the
+   full-length protein (or the other way round). Only what is shown changes: keys, hover titles and the data keep the
+   file's numbers. Ions and ligands keep theirs */
+const numOff = ch => (S.numOff && +S.numOff[ch]) || 0;
+const rsShow = r => r.kind === 'lig' || ionOf(r) ? r.rs : r.rs + numOff(r.ch);
+const anyOff = () => !!S.numOff && Object.keys(S.numOff).some(ch => +S.numOff[ch]);
 function resText(r) {
   const ion = ionOf(r);
   if (ion) {
@@ -1003,7 +1009,7 @@ function resText(r) {
     const twin = D.res.some(x => x !== r && x.rn === r.rn && ionOf(x));
     return ion[0] + ion.slice(1).toLowerCase() + (SUP[ION_Q[r.rn]] || '') + (twin ? ' ' + r.rs + (r.ic || '') : '');
   }
-  const base = r.kind === 'lig' ? r.rn + r.rs : (S.opt.fmt === '3' ? THREE(r.rn) : r.one) + r.rs + r.ic;
+  const base = r.kind === 'lig' ? r.rn + r.rs : (S.opt.fmt === '3' ? THREE(r.rn) : r.one) + rsShow(r) + r.ic;
   return base;
 }
 /* in the nucleic-acid maps an ion can be drawn as a ball with its element, like the water dots, rather than as a
@@ -3861,13 +3867,15 @@ function drawPPCircle(cs, R, cols) {
   if (ringOn) for (const bd of bands) {
     const col = chainColor(bd.ch), g = el('g', {class: 'chain-band'}, gRings);
     el('path', {d: sector(Rk, Rk + kw, bd.t0, bd.t1), fill: col, stroke: '#374151', 'stroke-width': 0.6}, g);
-    el('title', {}, g, chainName(bd.ch) + (bd.c ? ` ${bd.c.a}–${bd.c.b}` : ''));
+    el('title', {}, g, chainName(bd.ch) + (bd.c ? ` ${bd.c.a + numOff(bd.ch)}–${bd.c.b + numOff(bd.ch)}` : ''));
     // sequence numbers along the band (seq): a round step giving about one tick per 40 px
     if (bd.c && o.ppTicks !== false) {
       const n = bd.c.b - bd.c.a + 1, px = (bd.t1 - bd.t0) * (Rk + kw), raw = n / Math.max(1, px / 45);
       const step = [10, 20, 25, 50, 100, 200, 250, 500, 1000].find(s => s >= raw) || 1000;
-      for (let v = Math.ceil(bd.c.a / step) * step; v <= bd.c.b; v += step) {
-        const t = bd.tOf(v), a = cP(Rk + kw, t), b = cP(Rk + kw + 4, t), q = cP(Rk + kw + 6 + o.font * 0.9, t);
+      // ticks at round numbers of the numbering shown (shifted per chain)
+      const off = numOff(bd.ch);
+      for (let v = Math.ceil((bd.c.a + off) / step) * step; v <= bd.c.b + off; v += step) {
+        const t = bd.tOf(v - off), a = cP(Rk + kw, t), b = cP(Rk + kw + 4, t), q = cP(Rk + kw + 6 + o.font * 0.9, t);
         el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: '#374151', 'stroke-width': 0.8}, g);
         el('text', {x: q[0], y: q[1] + o.font * 0.3, 'font-size': o.font - 3, 'text-anchor': 'middle', fill: '#6b7280'}, g, String(v));
       }
@@ -4455,7 +4463,7 @@ function panel() {
   const chHtml = [...byCh.keys()].sort().map(ch => {
     const list = byCh.get(ch).sort((a, b) => a.rs - b.rs);
     return `<div class="chh"><input type="checkbox" data-ch="${esc(ch)}"${hidCh.has(ch) ? '' : ' checked'}><input type="color" data-chc="${esc(ch)}" value="${chainColor(ch)}">
-      Chain ${esc(ch)} <input type="text" data-chn="${esc(ch)}" value="${esc(S.names[ch] || '')}" placeholder="${L('表示名', 'Label')}" title="${L('凡例と「Chain を付ける」で使う名前（例：S^A ではなく SA など）', 'Name used in the legend and chain tags')}"></div>
+      Chain ${esc(ch)} <input type="text" data-chn="${esc(ch)}" value="${esc(S.names[ch] || '')}" placeholder="${L('表示名', 'Label')}" title="${L('凡例と「Chain を付ける」で使う名前（例：S^A ではなく SA など）', 'Name used in the legend and chain tags')}"> <input type="number" data-cho="${esc(ch)}" value="${numOff(ch) || ''}" placeholder="±0" step="1" style="width:4.6em" title="${L('残基番号をずらす数（例：コンストラクトの 1 番が全長の 121 番なら +120）。図・一覧・説明文の番号が変わり、構造ファイルの番号はマウスを重ねたときの表示に残ります', 'Shift of the residue numbers (e.g. +120 when residue 1 of the construct is 121 of the full-length protein). Changes the numbers in the figure, lists and texts; the file numbers stay in the hover titles')}"></div>
       <div class="rl">${list.map(r => { const ts = per.get(r.key) || new Set(), onlyC = ts.size === 1 && ts.has('cont');
         return `<label title="${esc([...ts].map(t => L(TYPES[t].ja, TYPES[t].en)).join(', '))}"><input type="checkbox" data-res="${esc(r.key)}"${hid.has(r.key) ? '' : ' checked'}>${esc(resText(r))}${onlyC ? '<span class="n">*</span>' : ''}</label>`; }).join('')}</div>`;
   }).join('');
@@ -4681,6 +4689,11 @@ $('#side').addEventListener('change', e => {
   if (t.dataset.ch) { const k = t.dataset.ch; S.hiddenCh = S.hiddenCh.filter(x => x !== k); if (!t.checked) S.hiddenCh.push(k); relayout(); return redraw(); }
   if (t.dataset.chc) { S.colors[t.dataset.chc] = t.value; return redraw(); }
   if (t.dataset.chn !== undefined) { S.names[t.dataset.chn] = t.value.trim(); return redraw(); }
+  if (t.dataset.cho !== undefined) {
+    S.numOff = S.numOff || {}; const v = Math.round(+t.value) || 0;
+    if (v) S.numOff[t.dataset.cho] = v; else delete S.numOff[t.dataset.cho];
+    t.value = v || ''; panel(); return redraw();
+  }
   switch (t.id) {
     case 'oKind': if (t.value === 'pp' || isPP()) return ppSwitch(t.value);
       return setKind(t.value === 'axis' ? 'axis' : unrolledKind(t.value, isAx() ? o.nameSty || 'text' : nameSty()));
@@ -5072,6 +5085,12 @@ function draftText(en, short = infoShort()) {
   if (!short && !isAx()) marks.push(rc === 'ss' ? Lx('残基は二次構造で色分けした。', ' Residues are coloured by secondary structure.')
     : rc === 'domain' ? Lx('残基名はドメインごとに色分けした。', ' Residue names are coloured by domain.')
     : Lx('残基名は Chain ごとに色分けした。', ' Residue names are coloured by chain.'));
+  // shifted numbering must be stated: the numbers then differ from the deposited model's
+  if (anyOff()) {
+    const offs = Object.keys(S.numOff).filter(ch => +S.numOff[ch]).sort().map(ch => [chainName(ch), +S.numOff[ch]]), sg = v => (v > 0 ? '+' : '−') + Math.abs(v);
+    marks.push(Lx(`残基番号は構造ファイルの番号から ${offs.map(([c, v]) => `Chain ${c} で ${sg(v)}`).join('、')} ずらして示した。`,
+      ` Residue numbers are shifted from those of the model by ${offs.map(([c, v]) => `${sg(v)} for chain ${c}`).join(', ')}.`));
+  }
   // bends at nicks and gaps: worth a sentence when clear (20° or more)
   const bends = isLig() || isPP() ? [] : dnaBends().filter(b => b.ang >= 20);
   const bendTxt = bends.map(b => Lx(`${bendAt(b, false)}で約 ${Math.round(b.ang)}°`, `by about ${Math.round(b.ang)}° ${bendAt(b, true)}`));
